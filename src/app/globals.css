@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter-VariableFont_opsz,wght.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../fonts/SpaceGrotesk-VariableFont_wght.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Roboto";
+  src: url("../fonts/Roboto-VariableFont_wdth,wght.ttf") format("truetype");
+  font-style: normal;
+}
+
+@theme {
+  --color-purple: hsl(314, 92%, 30%);
+  --color-yellow: #ff9500;
+  --color-white-100: #efefef;
+  --font-sans: "Inter", sans-serif;
+  --font-inter: "Inter", sans-serif;
+  --font-roboto: "Roboto", sans-serif;
+  --font-spacegrotest: "Space Grotesk", sans-serif;
+  --font-serif: "DM Serif Text", serif;
+  --color-primary-50: hsl(285, 40%, 75%);
+  --color-primary-100: hsl(285, 45%, 65%);
+  --color-primary-200: hsl(285, 50%, 55%);
+  --color-primary-300: hsl(285, 60%, 45%);
+  --color-primary-400: hsl(285, 70%, 35%);
+  --color-primary-500: #580454;
+  --color-primary-600: hsl(285, 95%, 25%);
+  --color-primary-700: hsl(285, 95%, 20%);
+  --color-primary-800: hsl(285, 95%, 15%);
+  --color-primary-900: hsl(285, 95%, 10%);
+
+  /* Utility aliases to keep old classes working while matching new styling */
+  --color-primary: #580454;
+  --color-primary-hover: hsl(285, 95%, 20%);
+  --color-secondary: hsl(285, 40%, 75%);
+  --color-secondary-hover: hsl(285, 45%, 65%);
+}
+
+html,
+body {
+  max-width: 100vw;
+  width: 100%;
+  color: black;
+  scroll-behavior: smooth;
+  overflow-x: hidden;
+}
+
+@utility text-gradient {
+  background: linear-gradient(to bottom right,
+      var(--color-primary-500) 0%,
+      var(--color-primary-600) 50%,
+      #8f109f 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  color: transparent;
+  display: inline-block;
+}
+
+@keyframes blobFloat {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+
+  50% {
+    transform: translate(10px, 10px) rotate(0.5deg) scale(1.02);
+  }
+
+  100% {
+    transform: translate(-5px, -10px) rotate(-0.5deg) scale(0.98);
+  }
+}
+
+@utility flex-center {
+  @apply flex justify-center items-center;
+}
+
+@utility col-center {
+  @apply flex flex-col justify-center items-center;
+}
+
+@utility abs-center {
+  @apply absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2;
+}
+
+@layer base {
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background-color: var(--color-primary-700);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(314, 92%, 30%);
+    border-radius: 6px;
+    border: 2px solid hsl(314, 92%, 30%);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #fafafa;
+  }
+}

@@ -1,0 +1,331 @@
+[
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S1",
+    "module": "Analyse 1",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S1",
+    "module": "Algèbre 1",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S1",
+    "module": "Algorithmique 1",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S1",
+    "module": "Structure Machine 1",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S2",
+    "module": "Analyse 2",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S2",
+    "module": "Algèbre 2",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S2",
+    "module": "Algorithmique 2",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S2",
+    "module": "Physique",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S3",
+    "module": "Architecture des Ordinateurs",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S3",
+    "module": "Structures de Données",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S3",
+    "module": "Systèmes d'Information",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S4",
+    "module": "Théorie des Graphes",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S4",
+    "module": "Réseaux",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S4",
+    "module": "Bases de Données",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L2",
+    "semester": "S4",
+    "module": "Systèmes d'Exploitation",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L3",
+    "semester": "S5",
+    "module": "Génie Logiciel",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L3",
+    "semester": "S5",
+    "module": "Compilation",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L3",
+    "semester": "S5",
+    "module": "IHM",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L3",
+    "semester": "S5",
+    "module": "Intelligence Artificielle",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L3",
+    "semester": "S6",
+    "module": "Sécurité Informatique",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S1",
+    "module": "Analyse 1",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S1",
+    "module": "Algèbre 1",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S1",
+    "module": "Informatique 1",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S2",
+    "module": "Analyse 2",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S2",
+    "module": "Algèbre 2",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S2",
+    "module": "Informatique 2",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "2nd Year (CP2)",
+    "semester": "S3",
+    "module": "Analyse 3",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "2nd Year (CP2)",
+    "semester": "S3",
+    "module": "Algèbre 3",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "2nd Year (CP2)",
+    "semester": "S3",
+    "module": "Algorithmique et Structures de Données 1",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "2nd Year (CP2)",
+    "semester": "S4",
+    "module": "Analyse 4",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "2nd Year (CP2)",
+    "semester": "S4",
+    "module": "Probabilités et Statistiques",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "2nd Year (CP2)",
+    "semester": "S4",
+    "module": "Architecture des Ordinateurs",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "3rd Year (CS1)",
+    "semester": "S5",
+    "module": "Bases de Données",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "3rd Year (CS1)",
+    "semester": "S5",
+    "module": "Systèmes d'exploitation 1",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "3rd Year (CS1)",
+    "semester": "S5",
+    "module": "Réseaux 1",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "3rd Year (CS1)",
+    "semester": "S6",
+    "module": "Systèmes d'Information",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "3rd Year (CS1)",
+    "semester": "S6",
+    "module": "Systèmes d'exploitation 2",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "4th Year (CS2)",
+    "semester": "S7",
+    "module": "Intelligence Artificielle",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "4th Year (CS2)",
+    "semester": "S8",
+    "module": "Cloud Computing",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "5th Year (CS3)",
+    "semester": "S9",
+    "module": "Sécurité Avancée",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L3",
+    "semester": "S4",
+    "module": "analyse",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "L1",
+    "semester": "S4",
+    "module": "analyse",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "M1",
+    "semester": "S1",
+    "module": "Genie Logiciel Avance",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "M1",
+    "semester": "S2",
+    "module": "Machine Learning",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "M2",
+    "semester": "S3",
+    "module": "Cloud Computing",
+    "exams": []
+  },
+  {
+    "system": "LMD",
+    "year": "M2",
+    "semester": "S4",
+    "module": "Projet de Fin d Etudes",
+    "exams": []
+  },
+  {
+    "system": "ING",
+    "year": "1st Year (CP1)",
+    "semester": "S1",
+    "module": "analyse ",
+    "exams": []
+  }
+]
