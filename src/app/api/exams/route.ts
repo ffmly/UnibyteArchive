@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import fs from 'fs/promises';
-import path from 'path';
 import { cookies } from 'next/headers';
+import { db } from '@/lib/firebase-admin';
 
 async function isAuthenticated() {
     const cookieStore = await cookies();
@@ -10,13 +9,18 @@ async function isAuthenticated() {
     return authCookie?.value === 'authenticated';
 }
 
+// Helper: get all exams docs as array sorted by createdAt
+async function getAllExams() {
+    const snapshot = await db.collection('exams').orderBy('createdAt', 'asc').get();
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+}
+
 export async function GET() {
     try {
-        const dataFilePath = path.join(process.cwd(), 'src', 'data', 'exams.json');
-        let fileContents = '[]';
-        try { fileContents = await fs.readFile(dataFilePath, 'utf8'); } catch (err) { }
-        return NextResponse.json(JSON.parse(fileContents), { status: 200 });
+        const data = await getAllExams();
+        return NextResponse.json(data, { status: 200 });
     } catch (error) {
+        console.error('Error fetching exams:', error);
         return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
     }
 }
@@ -33,33 +37,27 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
         }
 
-        const dataFilePath = path.join(process.cwd(), 'src', 'data', 'exams.json');
-        let fileContents = '[]';
+        // Find the parent module document
+        const snapshot = await db.collection('exams')
+            .where('system', '==', system)
+            .where('year', '==', year)
+            .where('semester', '==', semester)
+            .where('module', '==', moduleName)
+            .limit(1)
+            .get();
 
-        try {
-            fileContents = await fs.readFile(dataFilePath, 'utf8');
-        } catch (err) { }
-
-        let examsData: any[] = JSON.parse(fileContents);
-
-        let moduleObjIndex = examsData.findIndex(
-            (m: any) => m.system === system && m.year === year && m.semester === semester && m.module === moduleName
-        );
-
-        if (moduleObjIndex === -1) {
+        if (snapshot.empty) {
             return NextResponse.json({ error: 'Parent subject does not exist. Add it first.' }, { status: 404 });
         }
 
-        const newExam = {
-            year: examYear,
-            university,
-            drive_id,
-        };
+        const docRef = snapshot.docs[0].ref;
+        const docData = snapshot.docs[0].data();
+        const exams = docData.exams || [];
 
-        examsData[moduleObjIndex].exams.push(newExam);
-        await fs.writeFile(dataFilePath, JSON.stringify(examsData, null, 2), 'utf8');
+        exams.push({ year: examYear, university, drive_id });
+        await docRef.update({ exams });
+
         revalidatePath('/', 'layout');
-
         return NextResponse.json({ success: true, message: 'Exam added successfully!' }, { status: 200 });
     } catch (error) {
         console.error('Error saving exam:', error);
@@ -79,31 +77,28 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
         }
 
-        const dataFilePath = path.join(process.cwd(), 'src', 'data', 'exams.json');
-        let fileContents = '[]';
+        const snapshot = await db.collection('exams')
+            .where('system', '==', system)
+            .where('year', '==', year)
+            .where('semester', '==', semester)
+            .where('module', '==', moduleName)
+            .limit(1)
+            .get();
 
-        try {
-            fileContents = await fs.readFile(dataFilePath, 'utf8');
-        } catch (err) { }
-
-        let examsData: any[] = JSON.parse(fileContents);
-
-        let moduleObjIndex = examsData.findIndex(
-            (m: any) => m.system === system && m.year === year && m.semester === semester && m.module === moduleName
-        );
-
-        if (moduleObjIndex === -1) {
+        if (snapshot.empty) {
             return NextResponse.json({ error: 'Parent subject does not exist.' }, { status: 404 });
         }
 
-        const initialLength = examsData[moduleObjIndex].exams.length;
-        examsData[moduleObjIndex].exams = examsData[moduleObjIndex].exams.filter((e: any) => e.drive_id !== drive_id);
+        const docRef = snapshot.docs[0].ref;
+        const docData = snapshot.docs[0].data();
+        const exams: any[] = docData.exams || [];
 
-        if (examsData[moduleObjIndex].exams.length === initialLength) {
+        const filtered = exams.filter((e: any) => e.drive_id !== drive_id);
+        if (filtered.length === exams.length) {
             return NextResponse.json({ error: 'Exam not found to delete.' }, { status: 404 });
         }
 
-        await fs.writeFile(dataFilePath, JSON.stringify(examsData, null, 2), 'utf8');
+        await docRef.update({ exams: filtered });
         revalidatePath('/', 'layout');
 
         return NextResponse.json({ success: true, message: 'Exam deleted successfully!' }, { status: 200 });

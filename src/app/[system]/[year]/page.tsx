@@ -7,7 +7,7 @@ export default async function YearPage({ params }: { params: Promise<{ system: s
     const { system, year } = await params;
     const decodedSystem = decodeURIComponent(system).toUpperCase();
     const decodedYear = decodeURIComponent(year);
-    const semesters = getSemesters(decodedSystem, decodedYear);
+    const semesters = await getSemesters(decodedSystem, decodedYear);
 
     if (semesters.length === 0) {
         return (

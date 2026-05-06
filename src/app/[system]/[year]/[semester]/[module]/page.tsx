@@ -9,7 +9,7 @@ export default async function ModulePage({ params }: { params: Promise<{ system:
     const decodedSemester = decodeURIComponent(semester);
     const decodedModule = decodeURIComponent(module);
 
-    const moduleData = getModuleExams(decodedSystem, decodedYear, decodedSemester, decodedModule);
+    const moduleData = await getModuleExams(decodedSystem, decodedYear, decodedSemester, decodedModule);
 
     if (!moduleData || moduleData.exams.length === 0) {
         return (

@@ -1,5 +1,4 @@
-import fs from 'fs';
-import path from 'path';
+import { db } from '@/lib/firebase-admin';
 
 export type Exam = {
     year: string;
@@ -8,6 +7,7 @@ export type Exam = {
 };
 
 export type ModuleInfo = {
+    id?: string;
     system: string;
     year: string;
     semester: string;
@@ -15,32 +15,37 @@ export type ModuleInfo = {
     exams: Exam[];
 };
 
-export const getData = (): ModuleInfo[] => {
+export const getData = async (): Promise<ModuleInfo[]> => {
     try {
-        const dataPath = path.join(process.cwd(), 'src', 'data', 'exams.json');
-        return JSON.parse(fs.readFileSync(dataPath, 'utf8')) as ModuleInfo[];
+        const snapshot = await db.collection('exams').orderBy('createdAt', 'asc').get();
+        return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ModuleInfo));
     } catch (e) {
-        console.error('Error reading exams data:', e);
+        console.error('Error reading exams data from Firestore:', e);
         return [];
     }
 };
 
-export const getSystems = (): string[] => {
-    return Array.from(new Set(getData().map((d) => d.system)));
+export const getSystems = async (): Promise<string[]> => {
+    const data = await getData();
+    return Array.from(new Set(data.map((d) => d.system)));
 };
 
-export const getYears = (system: string): string[] => {
-    return Array.from(new Set(getData().filter((d) => d.system === system).map((d) => d.year)));
+export const getYears = async (system: string): Promise<string[]> => {
+    const data = await getData();
+    return Array.from(new Set(data.filter((d) => d.system === system).map((d) => d.year)));
 };
 
-export const getSemesters = (system: string, year: string): string[] => {
-    return Array.from(new Set(getData().filter((d) => d.system === system && d.year === year).map((d) => d.semester)));
+export const getSemesters = async (system: string, year: string): Promise<string[]> => {
+    const data = await getData();
+    return Array.from(new Set(data.filter((d) => d.system === system && d.year === year).map((d) => d.semester)));
 };
 
-export const getModules = (system: string, year: string, semester: string): ModuleInfo[] => {
-    return getData().filter((d) => d.system === system && d.year === year && d.semester === semester);
+export const getModules = async (system: string, year: string, semester: string): Promise<ModuleInfo[]> => {
+    const data = await getData();
+    return data.filter((d) => d.system === system && d.year === year && d.semester === semester);
 };
 
-export const getModuleExams = (system: string, year: string, semester: string, moduleName: string): ModuleInfo | undefined => {
-    return getData().find((d) => d.system === system && d.year === year && d.semester === semester && d.module === moduleName);
+export const getModuleExams = async (system: string, year: string, semester: string, moduleName: string): Promise<ModuleInfo | undefined> => {
+    const data = await getData();
+    return data.find((d) => d.system === system && d.year === year && d.semester === semester && d.module === moduleName);
 };

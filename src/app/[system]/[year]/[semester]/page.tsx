@@ -9,7 +9,7 @@ export default async function SemesterPage({ params }: { params: Promise<{ syste
     const decodedYear = decodeURIComponent(year);
     const decodedSemester = decodeURIComponent(semester);
 
-    const modules = getModules(decodedSystem, decodedYear, decodedSemester);
+    const modules = await getModules(decodedSystem, decodedYear, decodedSemester);
 
     if (modules.length === 0) {
         return (

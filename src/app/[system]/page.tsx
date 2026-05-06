@@ -6,7 +6,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 export default async function SystemPage({ params }: { params: Promise<{ system: string }> }) {
     const { system } = await params;
     const decodedSystem = decodeURIComponent(system).toUpperCase();
-    const years = getYears(decodedSystem);
+    const years = await getYears(decodedSystem);
 
     if (years.length === 0) {
         return (

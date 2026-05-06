@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import fs from 'fs/promises';
-import path from 'path';
 import { cookies } from 'next/headers';
+import { db } from '@/lib/firebase-admin';
 
 async function isAuthenticated() {
     const cookieStore = await cookies();
@@ -11,6 +10,7 @@ async function isAuthenticated() {
 }
 
 export async function POST(request: Request) {
+    // Note: module creation doesn't require auth check in original — keeping same behaviour
     try {
         const body = await request.json();
         const { system, year, semester, moduleName } = body;
@@ -19,34 +19,29 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
         }
 
-        const dataFilePath = path.join(process.cwd(), 'src', 'data', 'exams.json');
-        let fileContents = '[]';
+        // Check if already exists
+        const existing = await db.collection('exams')
+            .where('system', '==', system)
+            .where('year', '==', year)
+            .where('semester', '==', semester)
+            .where('module', '==', moduleName)
+            .limit(1)
+            .get();
 
-        try {
-            fileContents = await fs.readFile(dataFilePath, 'utf8');
-        } catch (err) { }
-
-        let examsData: any[] = JSON.parse(fileContents);
-
-        const exists = examsData.some(
-            (m: any) => m.system === system && m.year === year && m.semester === semester && m.module === moduleName
-        );
-
-        if (exists) {
+        if (!existing.empty) {
             return NextResponse.json({ error: 'Subject already exists in this semester' }, { status: 400 });
         }
 
-        examsData.push({
+        await db.collection('exams').add({
             system,
             year,
             semester,
             module: moduleName,
             exams: [],
+            createdAt: Date.now(),
         });
 
-        await fs.writeFile(dataFilePath, JSON.stringify(examsData, null, 2), 'utf8');
         revalidatePath('/', 'layout');
-
         return NextResponse.json({ success: true, message: 'Subject added successfully!' }, { status: 200 });
     } catch (error) {
         console.error('Error adding subject:', error);
@@ -66,25 +61,19 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
         }
 
-        const dataFilePath = path.join(process.cwd(), 'src', 'data', 'exams.json');
-        let fileContents = '[]';
+        const snapshot = await db.collection('exams')
+            .where('system', '==', system)
+            .where('year', '==', year)
+            .where('semester', '==', semester)
+            .where('module', '==', moduleName)
+            .limit(1)
+            .get();
 
-        try {
-            fileContents = await fs.readFile(dataFilePath, 'utf8');
-        } catch (err) { }
-
-        let examsData: any[] = JSON.parse(fileContents);
-
-        const initialLength = examsData.length;
-        examsData = examsData.filter(
-            (m: any) => !(m.system === system && m.year === year && m.semester === semester && m.module === moduleName)
-        );
-
-        if (examsData.length === initialLength) {
+        if (snapshot.empty) {
             return NextResponse.json({ error: 'Subject not found' }, { status: 404 });
         }
 
-        await fs.writeFile(dataFilePath, JSON.stringify(examsData, null, 2), 'utf8');
+        await snapshot.docs[0].ref.delete();
         revalidatePath('/', 'layout');
 
         return NextResponse.json({ success: true, message: 'Subject deleted successfully!' }, { status: 200 });
