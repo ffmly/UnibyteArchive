@@ -4,29 +4,30 @@
  * (requires: npm install -D ts-node dotenv)
  */
 
-import * as admin from 'firebase-admin';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as dotenv from 'dotenv';
 
 dotenv.config({ path: path.join(__dirname, '..', '.env.local') });
 
-if (!admin.apps.length) {
-    admin.initializeApp({
-        credential: admin.credential.cert({
+if (!getApps().length) {
+    initializeApp({
+        credential: cert({
             projectId: process.env.FIREBASE_PROJECT_ID,
             clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
             privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-        } as admin.ServiceAccount),
+        }),
     });
 }
 
-const db = admin.firestore();
+const db = getFirestore();
 
 async function seed() {
     const dataPath = path.join(__dirname, '..', 'src', 'data', 'exams.json');
     const raw = fs.readFileSync(dataPath, 'utf8');
-    const exams: any[] = JSON.parse(raw);
+    const exams: Array<Record<string, unknown>> = JSON.parse(raw);
 
     console.log(`Seeding ${exams.length} modules to Firestore...`);
 

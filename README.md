@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Unibyte Archive
 
-## Getting Started
+Production-oriented Next.js archive for LMD and engineering exams. Students can create a contributor account, submit a Google Drive file, follow its review status, read rejection feedback, and appear on the public honor board after approval.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env.local` and fill every value.
+3. In Firebase Authentication, enable **Email/Password** sign-in.
+4. Add `localhost` and the production domain to Authentication > Settings > Authorized domains.
+5. Create the admin user in Firebase Authentication and copy its UID into `FIREBASE_ADMIN_UIDS`.
+6. Deploy `firestore.rules` (or paste it in Firestore Rules) so browsers cannot access the database directly.
+7. If this is a fresh Firestore project, run `npx ts-node --skip-project scripts/seed-firestore.ts` once.
+8. Run `npm run dev`.
+
+## Environment variables
+
+Server-only values come from Firebase Console > Project settings > Service accounts:
+
+```env
+FIREBASE_PROJECT_ID=your-project-id
+FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+FIREBASE_ADMIN_UIDS=firebase-auth-uid-1,firebase-auth-uid-2
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Public Firebase Authentication configuration comes from Project settings > General > Your apps > Web app:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```env
+NEXT_PUBLIC_FIREBASE_API_KEY=...
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_APP_ID=1:...:web:...
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`NEXT_PUBLIC_*` values are intentionally visible in the browser; they are identifiers, not admin secrets. Never expose `FIREBASE_PRIVATE_KEY` or a service account JSON file.
 
-## Learn More
+## Production deployment
 
-To learn more about Next.js, take a look at the following resources:
+Add all eight environment variables to Vercel for Production and Preview. Keep the three Admin SDK values and `FIREBASE_ADMIN_UIDS` as Secret variables. Use a separate Firebase project for untrusted preview deployments when possible.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Before release, run:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The application stores `exams`, `submissions`, `contributorStats`, and `analytics` in Firestore. Contributor submissions are reviewed server-side; approval and leaderboard counters update in a Firestore transaction. Direct browser access to every Firestore document is denied by `firestore.rules`.

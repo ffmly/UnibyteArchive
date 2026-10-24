@@ -1,4 +1,4 @@
-import { db } from '@/lib/firebase-admin';
+import { getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
 
 export type Exam = {
     year: string;
@@ -16,8 +16,9 @@ export type ModuleInfo = {
 };
 
 export const getData = async (): Promise<ModuleInfo[]> => {
+    if (!hasFirebaseAdminConfig()) return [];
     try {
-        const snapshot = await db.collection('exams').orderBy('createdAt', 'asc').get();
+        const snapshot = await getAdminDb().collection('exams').orderBy('createdAt', 'asc').get();
         return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ModuleInfo));
     } catch (e) {
         console.error('Error reading exams data from Firestore:', e);

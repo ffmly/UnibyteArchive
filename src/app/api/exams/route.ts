@@ -1,21 +1,18 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { cookies } from 'next/headers';
-import { db } from '@/lib/firebase-admin';
-
-async function isAuthenticated() {
-    const cookieStore = await cookies();
-    const authCookie = cookieStore.get('unibyte_admin_auth');
-    return authCookie?.value === 'authenticated';
-}
+import { FieldValue, getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth';
+import { cleanText, extractGoogleDriveId } from '@/lib/submissions';
 
 // Helper: get all exams docs as array sorted by createdAt
 async function getAllExams() {
+    const db = getAdminDb();
     const snapshot = await db.collection('exams').orderBy('createdAt', 'asc').get();
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
 
 export async function GET() {
+    if (!hasFirebaseAdminConfig()) return NextResponse.json([]);
     try {
         const data = await getAllExams();
         return NextResponse.json(data, { status: 200 });
@@ -26,12 +23,19 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-    if (!(await isAuthenticated())) {
+    if (!(await requireAdmin())) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
+        const db = getAdminDb();
         const body = await request.json();
-        const { system, year, semester, moduleName, examYear, university, drive_id } = body;
+        const system = cleanText(body.system, 10);
+        const year = cleanText(body.year, 50);
+        const semester = cleanText(body.semester, 10);
+        const moduleName = cleanText(body.moduleName, 120);
+        const examYear = cleanText(body.examYear, 20);
+        const university = cleanText(body.university, 160);
+        const drive_id = extractGoogleDriveId(body.drive_id);
 
         if (!system || !year || !semester || !moduleName || !examYear || !university || !drive_id) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
@@ -51,11 +55,7 @@ export async function POST(request: Request) {
         }
 
         const docRef = snapshot.docs[0].ref;
-        const docData = snapshot.docs[0].data();
-        const exams = docData.exams || [];
-
-        exams.push({ year: examYear, university, drive_id });
-        await docRef.update({ exams });
+        await docRef.update({ exams: FieldValue.arrayUnion({ year: examYear, university, drive_id }) });
 
         revalidatePath('/', 'layout');
         return NextResponse.json({ success: true, message: 'Exam added successfully!' }, { status: 200 });
@@ -66,12 +66,17 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-    if (!(await isAuthenticated())) {
+    if (!(await requireAdmin())) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
+        const db = getAdminDb();
         const body = await request.json();
-        const { system, year, semester, moduleName, drive_id } = body;
+        const system = cleanText(body.system, 10);
+        const year = cleanText(body.year, 50);
+        const semester = cleanText(body.semester, 10);
+        const moduleName = cleanText(body.moduleName, 120);
+        const drive_id = extractGoogleDriveId(body.drive_id);
 
         if (!system || !year || !semester || !moduleName || !drive_id) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
@@ -91,9 +96,9 @@ export async function DELETE(request: Request) {
 
         const docRef = snapshot.docs[0].ref;
         const docData = snapshot.docs[0].data();
-        const exams: any[] = docData.exams || [];
+        const exams: Array<{ drive_id?: string } & Record<string, unknown>> = docData.exams || [];
 
-        const filtered = exams.filter((e: any) => e.drive_id !== drive_id);
+        const filtered = exams.filter((e) => e.drive_id !== drive_id);
         if (filtered.length === exams.length) {
             return NextResponse.json({ error: 'Exam not found to delete.' }, { status: 404 });
         }

@@ -2,8 +2,13 @@
 
 import { useState, useEffect } from "react";
 import Breadcrumbs from "@/components/Breadcrumbs";
+import { signInWithEmailAndPassword, signOut } from "@firebase/auth";
+import { getFirebaseClientAuth } from "@/lib/firebase-client";
 
-type Tab = 'overview' | 'subjects' | 'exams';
+type Tab = 'overview' | 'submissions' | 'subjects' | 'exams';
+type ReviewSubmission = { id: string; contributorName: string; contributorEmail: string; system: string; academicYear: string; semester: string; moduleName: string; examYear: string; university: string; driveUrl: string; status: string; createdAt: number; rejectionReason?: string };
+type ExamRecord = { year: string; university: string; drive_id: string; contributorName?: string };
+type SubjectRecord = { id?: string; system: string; year: string; semester: string; module: string; exams?: ExamRecord[] };
 
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
@@ -11,12 +16,13 @@ export default function AdminDashboard() {
     // Auth States
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [isAuthLoading, setIsAuthLoading] = useState(true);
-    const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+    const [loginForm, setLoginForm] = useState({ email: '', password: '' });
     const [loginError, setLoginError] = useState('');
 
     // Data State
     const [analytics, setAnalytics] = useState<Record<string, number>>({});
-    const [examsData, setExamsData] = useState<any[]>([]);
+    const [examsData, setExamsData] = useState<SubjectRecord[]>([]);
+    const [reviewSubmissions, setReviewSubmissions] = useState<ReviewSubmission[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
 
     // Form States
@@ -52,13 +58,15 @@ export default function AdminDashboard() {
     const fetchData = async () => {
         setIsLoadingData(true);
         try {
-            const [analyticsRes, examsRes] = await Promise.all([
+            const [analyticsRes, examsRes, submissionsRes] = await Promise.all([
                 fetch('/api/analytics'),
-                fetch('/api/exams')
+                fetch('/api/exams'),
+                fetch('/api/admin/submissions')
             ]);
 
             if (analyticsRes.ok) setAnalytics(await analyticsRes.json());
             if (examsRes.ok) setExamsData(await examsRes.json());
+            if (submissionsRes.ok) setReviewSubmissions(await submissionsRes.json());
         } catch (error) {
             console.error("Error fetching data", error);
         } finally {
@@ -68,7 +76,8 @@ export default function AdminDashboard() {
 
     useEffect(() => {
         if (isAuthenticated) {
-            fetchData();
+            const timer = window.setTimeout(() => { void fetchData(); }, 0);
+            return () => window.clearTimeout(timer);
         }
     }, [activeTab, isAuthenticated]);
 
@@ -77,18 +86,21 @@ export default function AdminDashboard() {
         setLoginError('');
         setIsSubmitting(true);
         try {
+            const credential = await signInWithEmailAndPassword(getFirebaseClientAuth(), loginForm.email, loginForm.password);
+            const idToken = await credential.user.getIdToken(true);
             const res = await fetch('/api/auth', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(loginForm)
+                body: JSON.stringify({ idToken })
             });
             if (res.ok) {
                 setIsAuthenticated(true);
             } else {
-                setLoginError('Invalid credentials');
+                const data = await res.json();
+                setLoginError(data.error || 'Invalid credentials');
             }
-        } catch {
-            setLoginError('Network Error');
+        } catch (error) {
+            setLoginError(error instanceof Error ? error.message.replace('Firebase: ', '') : 'Network Error');
         } finally {
             setIsSubmitting(false);
         }
@@ -96,8 +108,24 @@ export default function AdminDashboard() {
 
     const handleLogout = async () => {
         await fetch('/api/auth', { method: 'DELETE' });
+        try { await signOut(getFirebaseClientAuth()); } catch { /* Session is already cleared. */ }
         setIsAuthenticated(false);
-        setLoginForm({ username: '', password: '' });
+        setLoginForm({ email: '', password: '' });
+    };
+
+    const handleReview = async (submission: ReviewSubmission, decision: 'approved' | 'rejected') => {
+        const rejectionReason = decision === 'rejected' ? prompt('Give the contributor a clear reason for rejection:')?.trim() : '';
+        if (decision === 'rejected' && (!rejectionReason || rejectionReason.length < 5)) return;
+        setIsSubmitting(true); setStatus({ type: '', message: '' });
+        try {
+            const response = await fetch('/api/admin/submissions', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: submission.id, decision, rejectionReason }) });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Review failed');
+            setStatus({ type: 'success', message: decision === 'approved' ? 'Submission approved and published.' : 'Submission rejected with feedback.' });
+            await fetchData();
+        } catch (error) {
+            setStatus({ type: 'error', message: error instanceof Error ? error.message : 'Review failed' });
+        } finally { setIsSubmitting(false); }
     };
 
     const handleSubjectSubmit = async (e: React.FormEvent) => {
@@ -119,14 +147,14 @@ export default function AdminDashboard() {
             } else {
                 setStatus({ type: 'error', message: data.error || 'Failed to add subject' });
             }
-        } catch (err) {
+        } catch {
             setStatus({ type: 'error', message: 'Network error.' });
         } finally {
             setIsSubmitting(false);
         }
     };
 
-    const handleDeleteSubject = async (subject: any) => {
+    const handleDeleteSubject = async (subject: SubjectRecord) => {
         if (!confirm(`Are you sure you want to delete ${subject.module}? ALL exams inside it will be lost.`)) return;
         setIsSubmitting(true);
         try {
@@ -182,14 +210,14 @@ export default function AdminDashboard() {
             } else {
                 setStatus({ type: 'error', message: data.error || 'Failed to link exam' });
             }
-        } catch (err) {
+        } catch {
             setStatus({ type: 'error', message: 'Network error.' });
         } finally {
             setIsSubmitting(false);
         }
     };
 
-    const handleDeleteExam = async (subject: any, drive_id: string) => {
+    const handleDeleteExam = async (subject: SubjectRecord, drive_id: string) => {
         if (!confirm(`Are you sure you want to completely remove this exam from ${subject.module}?`)) return;
         setIsSubmitting(true);
         try {
@@ -235,12 +263,12 @@ export default function AdminDashboard() {
 
                         <form onSubmit={handleLogin} className="space-y-4">
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Username</label>
-                                <input type="text" required value={loginForm.username} onChange={e => setLoginForm({ ...loginForm, username: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Admin email</label>
+                                <input type="email" autoComplete="email" required value={loginForm.email} onChange={e => setLoginForm({ ...loginForm, email: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-                                <input type="password" required value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
+                                <input type="password" autoComplete="current-password" required value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
                             </div>
                             <button type="submit" disabled={isSubmitting} className="w-full bg-primary hover:bg-primary-hover text-white py-3 rounded-xl font-semibold shadow-md transition-all mt-6 disabled:opacity-50">
                                 {isSubmitting ? 'Authenticating...' : 'Sign In'}
@@ -295,6 +323,7 @@ export default function AdminDashboard() {
                 <div className="w-full md:w-64 bg-gray-50 border-r border-gray-100 p-6 z-10 flex flex-col gap-2">
                     <h2 className="text-xl font-bold text-primary-900 mb-6">Admin Panel</h2>
                     <button onClick={() => { setActiveTab('overview'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'overview' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Overview & Analytics</button>
+                    <button onClick={() => { setActiveTab('submissions'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'submissions' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Contributor Review ({reviewSubmissions.filter((item) => item.status === 'pending').length})</button>
                     <button onClick={() => { setActiveTab('subjects'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'subjects' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Subject Management</button>
                     <button onClick={() => { setActiveTab('exams'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'exams' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Exam Assignment</button>
 
@@ -347,6 +376,34 @@ export default function AdminDashboard() {
                                             </div>
                                         )) : <p className="p-4 text-gray-500">No visits recorded yet.</p>}
                                     </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'submissions' && (
+                                <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                    <h1 className="text-3xl font-bold text-gray-900 mb-2">Contributor Review</h1>
+                                    <p className="text-gray-500 mb-8">Verify the Drive file and metadata before publishing it in the archive.</p>
+                                    <div className="space-y-4">
+                                        {reviewSubmissions.filter((item) => item.status === 'pending').length === 0 && <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl p-5">All caught up — there are no pending submissions.</div>}
+                                        {reviewSubmissions.filter((item) => item.status === 'pending').map((item) => (
+                                            <article key={item.id} className="border rounded-2xl p-5 bg-white shadow-sm">
+                                                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                                                    <div>
+                                                        <h3 className="text-lg font-bold text-gray-900">{item.moduleName} · Exam {item.examYear}</h3>
+                                                        <p className="text-sm text-gray-600 mt-1">{item.system} / {item.academicYear} / {item.semester} · {item.university}</p>
+                                                        <p className="text-sm text-primary-700 mt-2">By <strong>{item.contributorName}</strong> <span className="text-gray-400">({item.contributorEmail})</span></p>
+                                                        <p className="text-xs text-gray-400 mt-1">Submitted {new Date(item.createdAt).toLocaleString()}</p>
+                                                    </div>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        <a href={item.driveUrl} target="_blank" rel="noreferrer" className="border border-primary-200 text-primary-700 px-4 py-2 rounded-xl font-semibold">Open Drive</a>
+                                                        <button disabled={isSubmitting} onClick={() => handleReview(item, 'approved')} className="bg-green-600 text-white px-4 py-2 rounded-xl font-semibold disabled:opacity-50">Approve</button>
+                                                        <button disabled={isSubmitting} onClick={() => handleReview(item, 'rejected')} className="bg-red-600 text-white px-4 py-2 rounded-xl font-semibold disabled:opacity-50">Reject</button>
+                                                    </div>
+                                                </div>
+                                            </article>
+                                        ))}
+                                    </div>
+                                    {reviewSubmissions.some((item) => item.status !== 'pending') && <div className="mt-10"><h2 className="text-xl font-bold mb-3">Recent decisions</h2><div className="space-y-2">{reviewSubmissions.filter((item) => item.status !== 'pending').slice(0, 15).map((item) => <div key={item.id} className="flex justify-between gap-3 border rounded-xl p-3 text-sm"><span>{item.contributorName} · {item.moduleName}</span><span className={item.status === 'approved' ? 'text-green-700 font-bold' : 'text-red-700 font-bold'}>{item.status}</span></div>)}</div></div>}
                                 </div>
                             )}
 
@@ -447,7 +504,7 @@ export default function AdminDashboard() {
                                     <h3 className="text-xl font-bold text-gray-800 mb-4 border-b pb-2">Recently Attached Exams</h3>
                                     <div className="grid grid-cols-1 gap-3 max-h-[500px] overflow-y-auto pr-2 pb-10">
                                         {examsData.flatMap((subj) =>
-                                            (subj.exams || []).map((ex: any) => ({ ...ex, parent: subj }))
+                                            (subj.exams || []).map((ex) => ({ ...ex, parent: subj }))
                                         ).reverse().map((examInfo, idx) => (
                                             <div key={idx} className="bg-white border rounded-xl p-4 flex flex-col sm:flex-row justify-between sm:items-center shadow-sm hover:shadow-md transition-shadow gap-4">
                                                 <div>

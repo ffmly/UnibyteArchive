@@ -1,21 +1,22 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { cookies } from 'next/headers';
-import { db } from '@/lib/firebase-admin';
-
-async function isAuthenticated() {
-    const cookieStore = await cookies();
-    const authCookie = cookieStore.get('unibyte_admin_auth');
-    return authCookie?.value === 'authenticated';
-}
+import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth';
+import { cleanText } from '@/lib/submissions';
 
 export async function POST(request: Request) {
-    // Note: module creation doesn't require auth check in original — keeping same behaviour
+    if (!(await requireAdmin())) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     try {
+        const db = getAdminDb();
         const body = await request.json();
-        const { system, year, semester, moduleName } = body;
+        const system = cleanText(body.system, 10);
+        const year = cleanText(body.year, 50);
+        const semester = cleanText(body.semester, 10);
+        const moduleName = cleanText(body.moduleName, 120);
 
-        if (!system || !year || !semester || !moduleName) {
+        if (!['LMD', 'ING'].includes(system) || !year || !/^S\d{1,2}$/.test(semester) || !moduleName) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
         }
 
@@ -50,12 +51,16 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-    if (!(await isAuthenticated())) {
+    if (!(await requireAdmin())) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
+        const db = getAdminDb();
         const body = await request.json();
-        const { system, year, semester, moduleName } = body;
+        const system = cleanText(body.system, 10);
+        const year = cleanText(body.year, 50);
+        const semester = cleanText(body.semester, 10);
+        const moduleName = cleanText(body.moduleName, 120);
 
         if (!system || !year || !semester || !moduleName) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
