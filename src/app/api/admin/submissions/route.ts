@@ -84,6 +84,8 @@ export async function PATCH(request: Request) {
         });
 
         revalidatePath('/', 'layout');
+        revalidatePath('/leaderboard');
+        revalidatePath('/api/leaderboard');
         return NextResponse.json({ success: true });
     } catch (error) {
         const message = error instanceof Error ? error.message : '';
@@ -92,5 +94,65 @@ export async function PATCH(request: Request) {
         if (message === 'MODULE_NOT_FOUND') return NextResponse.json({ error: 'The selected module no longer exists' }, { status: 409 });
         console.error('Failed to review submission:', error);
         return NextResponse.json({ error: 'Failed to review submission' }, { status: 500 });
+    }
+}
+
+export async function DELETE(request: Request) {
+    const reviewer = await requireAdmin();
+    if (!reviewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    try {
+        const body = await request.json();
+        const id = cleanText(body.id, 100);
+        if (!id) return NextResponse.json({ error: 'Missing submission ID' }, { status: 400 });
+
+        const db = getAdminDb();
+        const submissionRef = db.collection('submissions').doc(id);
+        const subDoc = await submissionRef.get();
+        if (!subDoc.exists) return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
+
+        const sub = subDoc.data()!;
+
+        // If it was approved, remove the exam from the module and decrement stats
+        if (sub.status === 'approved') {
+            const moduleQuery = await db.collection('exams')
+                .where('system', '==', sub.system)
+                .where('year', '==', sub.academicYear)
+                .where('semester', '==', sub.semester)
+                .where('module', '==', sub.moduleName)
+                .limit(1)
+                .get();
+
+            if (!moduleQuery.empty) {
+                const moduleDoc = moduleQuery.docs[0];
+                const examsList = moduleDoc.data().exams || [];
+                const updatedExams = examsList.filter((e: { drive_id?: string }) => e.drive_id !== sub.driveId);
+                await moduleDoc.ref.update({ exams: updatedExams });
+            }
+
+            if (sub.contributorUid) {
+                const statsRef = db.collection('contributorStats').doc(sub.contributorUid);
+                const statsDoc = await statsRef.get();
+                if (statsDoc.exists) {
+                    const currentCount = Number(statsDoc.data()?.approvedCount || 0);
+                    await statsRef.update({
+                        approvedCount: Math.max(0, currentCount - 1),
+                        updatedAt: Date.now(),
+                    });
+                }
+            }
+        }
+
+        // Delete the submission document
+        await submissionRef.delete();
+
+        revalidatePath('/', 'layout');
+        revalidatePath('/leaderboard');
+        revalidatePath('/api/leaderboard');
+        revalidatePath('/api/exams');
+
+        return NextResponse.json({ success: true, message: 'Submission deleted' });
+    } catch (error) {
+        console.error('Failed to delete submission:', error);
+        return NextResponse.json({ error: 'Failed to delete submission' }, { status: 500 });
     }
 }

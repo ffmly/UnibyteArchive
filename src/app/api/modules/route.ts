@@ -43,6 +43,7 @@ export async function POST(request: Request) {
         });
 
         revalidatePath('/', 'layout');
+        revalidatePath('/api/exams');
         return NextResponse.json({ success: true, message: 'Subject added successfully!' }, { status: 200 });
     } catch (error) {
         console.error('Error adding subject:', error);
@@ -78,8 +79,43 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: 'Subject not found' }, { status: 404 });
         }
 
-        await snapshot.docs[0].ref.delete();
+        const docRef = snapshot.docs[0].ref;
+        const docData = snapshot.docs[0].data();
+        const exams: Array<{ drive_id?: string; contributorUid?: string } & Record<string, unknown>> = docData.exams || [];
+
+        // Decrement stats for any contributors whose exams were inside this deleted module
+        for (const ex of exams) {
+            let uid = ex.contributorUid;
+            if (ex.drive_id) {
+                const subRef = db.collection('submissions').doc(ex.drive_id);
+                const subDoc = await subRef.get();
+                if (subDoc.exists) {
+                    uid = uid || subDoc.data()?.contributorUid;
+                    await subRef.update({
+                        status: 'rejected',
+                        rejectionReason: 'Parent module was deleted by an administrator.',
+                        updatedAt: Date.now(),
+                    });
+                }
+            }
+            if (uid) {
+                const statsRef = db.collection('contributorStats').doc(uid);
+                const statsDoc = await statsRef.get();
+                if (statsDoc.exists) {
+                    const currentCount = Number(statsDoc.data()?.approvedCount || 0);
+                    await statsRef.update({
+                        approvedCount: Math.max(0, currentCount - 1),
+                        updatedAt: Date.now(),
+                    });
+                }
+            }
+        }
+
+        await docRef.delete();
         revalidatePath('/', 'layout');
+        revalidatePath('/leaderboard');
+        revalidatePath('/api/leaderboard');
+        revalidatePath('/api/exams');
 
         return NextResponse.json({ success: true, message: 'Subject deleted successfully!' }, { status: 200 });
     } catch (error) {

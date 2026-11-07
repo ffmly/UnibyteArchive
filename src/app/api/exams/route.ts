@@ -58,6 +58,7 @@ export async function POST(request: Request) {
         await docRef.update({ exams: FieldValue.arrayUnion({ year: examYear, university, drive_id }) });
 
         revalidatePath('/', 'layout');
+        revalidatePath('/api/exams');
         return NextResponse.json({ success: true, message: 'Exam added successfully!' }, { status: 200 });
     } catch (error) {
         console.error('Error saving exam:', error);
@@ -78,35 +79,103 @@ export async function DELETE(request: Request) {
         const moduleName = cleanText(body.moduleName, 120);
         const drive_id = extractGoogleDriveId(body.drive_id);
 
-        if (!system || !year || !semester || !moduleName || !drive_id) {
-            return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
+        if (!drive_id) {
+            return NextResponse.json({ error: 'Google Drive ID is required' }, { status: 400 });
         }
 
-        const snapshot = await db.collection('exams')
-            .where('system', '==', system)
-            .where('year', '==', year)
-            .where('semester', '==', semester)
-            .where('module', '==', moduleName)
-            .limit(1)
-            .get();
+        // 1. Locate the subject document
+        let docRef: FirebaseFirestore.DocumentReference | null = null;
+        let docData: FirebaseFirestore.DocumentData | null = null;
 
-        if (snapshot.empty) {
-            return NextResponse.json({ error: 'Parent subject does not exist.' }, { status: 404 });
+        if (system && year && semester && moduleName) {
+            const snapshot = await db.collection('exams')
+                .where('system', '==', system)
+                .where('year', '==', year)
+                .where('semester', '==', semester)
+                .where('module', '==', moduleName)
+                .limit(1)
+                .get();
+            if (!snapshot.empty) {
+                docRef = snapshot.docs[0].ref;
+                docData = snapshot.docs[0].data();
+            }
         }
 
-        const docRef = snapshot.docs[0].ref;
-        const docData = snapshot.docs[0].data();
-        const exams: Array<{ drive_id?: string } & Record<string, unknown>> = docData.exams || [];
+        // Fallback: search across all module docs for this drive_id if specific path didn't match
+        if (!docRef || !docData) {
+            const allModulesSnapshot = await db.collection('exams').get();
+            for (const doc of allModulesSnapshot.docs) {
+                const list = doc.data().exams || [];
+                if (list.some((e: { drive_id?: string }) => e.drive_id === drive_id)) {
+                    docRef = doc.ref;
+                    docData = doc.data();
+                    break;
+                }
+            }
+        }
 
+        if (!docRef || !docData) {
+            return NextResponse.json({ error: 'Parent subject or exam not found.' }, { status: 404 });
+        }
+
+        const exams: Array<{ drive_id?: string; contributorUid?: string; contributorName?: string } & Record<string, unknown>> = docData.exams || [];
+        const targetExam = exams.find((e) => e.drive_id === drive_id);
         const filtered = exams.filter((e) => e.drive_id !== drive_id);
+
         if (filtered.length === exams.length) {
             return NextResponse.json({ error: 'Exam not found to delete.' }, { status: 404 });
         }
 
-        await docRef.update({ exams: filtered });
-        revalidatePath('/', 'layout');
+        // 2. Identify contributor and update submission
+        let contributorUid = targetExam?.contributorUid;
 
-        return NextResponse.json({ success: true, message: 'Exam deleted successfully!' }, { status: 200 });
+        // Check submissions collection by driveId doc ID or field
+        const submissionRef = db.collection('submissions').doc(drive_id);
+        const subDoc = await submissionRef.get();
+        let matchedSubRef = subDoc.exists ? submissionRef : null;
+
+        if (!matchedSubRef) {
+            const subQuery = await db.collection('submissions').where('driveId', '==', drive_id).limit(1).get();
+            if (!subQuery.empty) {
+                matchedSubRef = subQuery.docs[0].ref;
+                contributorUid = contributorUid || subQuery.docs[0].data().contributorUid;
+            }
+        } else {
+            contributorUid = contributorUid || subDoc.data()?.contributorUid;
+        }
+
+        if (matchedSubRef) {
+            await matchedSubRef.update({
+                status: 'rejected',
+                rejectionReason: 'Exam unlinked/removed from archive by administrator.',
+                updatedAt: Date.now(),
+            });
+        }
+
+        // 3. Decrement approvedCount for the contributor
+        if (contributorUid) {
+            const statsRef = db.collection('contributorStats').doc(contributorUid);
+            const statsDoc = await statsRef.get();
+            if (statsDoc.exists) {
+                const currentApproved = Number(statsDoc.data()?.approvedCount || 0);
+                const nextApproved = Math.max(0, currentApproved - 1);
+                await statsRef.update({
+                    approvedCount: nextApproved,
+                    updatedAt: Date.now(),
+                });
+            }
+        }
+
+        // 4. Update the subject doc
+        await docRef.update({ exams: filtered });
+
+        // 5. Revalidate pages & cache
+        revalidatePath('/', 'layout');
+        revalidatePath('/leaderboard');
+        revalidatePath('/api/leaderboard');
+        revalidatePath('/api/exams');
+
+        return NextResponse.json({ success: true, message: 'Exam deleted and student leaderboard counter updated!' }, { status: 200 });
     } catch (error) {
         console.error('Error deleting exam:', error);
         return NextResponse.json({ error: 'Internal server error while deleting exam' }, { status: 500 });
