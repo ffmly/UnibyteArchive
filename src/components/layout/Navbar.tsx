@@ -11,10 +11,10 @@ export default function Navbar() {
                         </Link>
                     </div>
                     <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto">
-                        <Link href="/contribute" className="hover:bg-primary-50 px-3 py-2 rounded-md text-sm font-bold transition-colors text-primary-700 hover:text-primary-900 whitespace-nowrap">
+                        <Link href="/contribute" prefetch={false} className="hover:bg-primary-50 px-3 py-2 rounded-md text-sm font-bold transition-colors text-primary-700 hover:text-primary-900 whitespace-nowrap">
                             Contribute
                         </Link>
-                        <Link href="/leaderboard" className="hover:bg-primary-50 px-3 py-2 rounded-md text-sm font-medium transition-colors text-primary-700 hover:text-primary-900 whitespace-nowrap">
+                        <Link href="/leaderboard" prefetch={false} className="hover:bg-primary-50 px-3 py-2 rounded-md text-sm font-medium transition-colors text-primary-700 hover:text-primary-900 whitespace-nowrap">
                             Honor Board
                         </Link>
                         <Link href="/LMD" className="hover:bg-primary-50 px-3 py-2 rounded-md text-sm font-medium transition-colors text-primary-700 hover:text-primary-900">

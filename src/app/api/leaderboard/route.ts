@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
 import { getContributorLevel, getPodiumTitle, xpFromApproved } from '@/lib/contributor-rewards';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function GET() {
     if (!hasFirebaseAdminConfig()) return NextResponse.json([]);
@@ -24,7 +25,12 @@ export async function GET() {
                 honor: getPodiumTitle(index + 1),
             };
         }).filter((entry) => entry.approvedCount > 0);
-        return NextResponse.json(contributors);
+
+        return NextResponse.json(contributors, {
+            headers: {
+                'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            },
+        });
     } catch (error) {
         console.error('Failed to load leaderboard:', error);
         return NextResponse.json({ error: 'Failed to load leaderboard' }, { status: 500 });

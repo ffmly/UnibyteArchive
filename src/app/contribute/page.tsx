@@ -36,6 +36,7 @@ export default function ContributePage() {
     const [form, setForm] = useState(initialForm);
     const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const [busy, setBusy] = useState(false);
+    const [isCheckingVerification, setIsCheckingVerification] = useState(false);
 
     const loadDashboard = useCallback(async () => {
         const [sessionRes, modulesRes] = await Promise.all([fetch('/api/session'), fetch('/api/exams')]);
@@ -61,6 +62,80 @@ export default function ContributePage() {
         const timer = window.setTimeout(() => { void loadDashboard().catch(() => setLoading(false)); }, 0);
         return () => window.clearTimeout(timer);
     }, [loadDashboard]);
+
+    // Hidden Auto-Verification Checker: reloads Firebase user and syncs session without signing out
+    const checkEmailVerification = useCallback(async (showFeedback = false) => {
+        if (isCheckingVerification) return false;
+        setIsCheckingVerification(true);
+        try {
+            const auth = getFirebaseClientAuth();
+            if (auth.currentUser) {
+                await auth.currentUser.reload();
+                if (auth.currentUser.emailVerified) {
+                    const idToken = await auth.currentUser.getIdToken(true);
+                    await fetch('/api/session', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ idToken }),
+                    });
+                    await loadDashboard();
+                    setMessage({ type: 'success', text: 'Email verified successfully! You can now submit exams.' });
+                    return true;
+                }
+            }
+
+            // Fallback: check session API directly (it checks live Firebase user record on the server)
+            const sessionRes = await fetch('/api/session');
+            const sessionData = await sessionRes.json();
+            if (sessionData.authenticated && sessionData.user?.emailVerified) {
+                setUser(sessionData.user);
+                setMessage({ type: 'success', text: 'Email verified successfully! You can now submit exams.' });
+                return true;
+            }
+
+            if (showFeedback) {
+                setMessage({ type: 'error', text: 'Email is not verified yet. Please click the link in your email inbox.' });
+            }
+            return false;
+        } catch (error) {
+            console.error('Failed to check email verification:', error);
+            if (showFeedback) {
+                setMessage({ type: 'error', text: 'Could not verify email status. Please try again.' });
+            }
+            return false;
+        } finally {
+            setIsCheckingVerification(false);
+        }
+    }, [isCheckingVerification, loadDashboard]);
+
+    // Automatically detect when user returns to this tab after clicking the verification email link
+    useEffect(() => {
+        if (!user || user.emailVerified) return;
+
+        const handleFocus = () => {
+            void checkEmailVerification(false);
+        };
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                void checkEmailVerification(false);
+            }
+        };
+
+        window.addEventListener('focus', handleFocus);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        // Silent background check every 4 seconds while unverified
+        const interval = window.setInterval(() => {
+            void checkEmailVerification(false);
+        }, 4000);
+
+        return () => {
+            window.removeEventListener('focus', handleFocus);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.clearInterval(interval);
+        };
+    }, [user, checkEmailVerification]);
 
     const availableYears = useMemo(() => [...new Set(modules.filter((item) => item.system === form.system).map((item) => item.year))], [modules, form.system]);
     const availableSemesters = useMemo(() => [...new Set(modules.filter((item) => item.system === form.system && item.year === form.academicYear).map((item) => item.semester))], [modules, form.system, form.academicYear]);
@@ -89,6 +164,21 @@ export default function ContributePage() {
             setMessage({ type: 'success', text: authMode === 'signup' ? 'Account created. Check your inbox to verify your email.' : 'Welcome back!' });
         } catch (error) {
             setMessage({ type: 'error', text: error instanceof Error ? error.message.replace('Firebase: ', '') : 'Authentication failed' });
+        } finally { setBusy(false); }
+    }
+
+    async function handleResendVerification() {
+        setBusy(true); setMessage(null);
+        try {
+            const auth = getFirebaseClientAuth();
+            if (auth.currentUser) {
+                await sendEmailVerification(auth.currentUser);
+                setMessage({ type: 'success', text: 'Verification email resent! Please check your inbox and spam folder.' });
+            } else {
+                setMessage({ type: 'error', text: 'Session expired. Please sign in again.' });
+            }
+        } catch (error) {
+            setMessage({ type: 'error', text: error instanceof Error ? error.message.replace('Firebase: ', '') : 'Failed to send verification email' });
         } finally { setBusy(false); }
     }
 
@@ -150,10 +240,52 @@ export default function ContributePage() {
         <div className="max-w-6xl mx-auto w-full px-4 py-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
                 <div><p className="text-sm font-bold uppercase tracking-widest text-primary-400">Unibyte Contributors</p><h1 className="text-4xl font-bold text-primary-900">Hey, {user.name}</h1></div>
-                <button onClick={handleLogout} className="text-red-600 border border-red-200 px-4 py-2 rounded-xl">Sign out</button>
+                <button onClick={handleLogout} className="text-red-600 border border-red-200 hover:bg-red-50 transition-colors px-4 py-2 rounded-xl text-sm font-semibold">Sign out</button>
             </div>
-            {!user.emailVerified && <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-xl mb-6">Verify your email from the link we sent before submitting an exam. Then sign out and back in.</div>}
-            {message && <div className={`mb-6 p-4 rounded-xl ${message.type === 'error' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>{message.text}</div>}
+
+            {/* Seamless Email Verification Banner with Auto-Detection & Instant Refresh */}
+            {!user.emailVerified && (
+                <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 text-amber-900 p-5 rounded-2xl mb-6 shadow-sm">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <span className="text-xl">✉️</span>
+                                <h3 className="font-bold text-amber-950 text-base">Email verification pending</h3>
+                            </div>
+                            <p className="text-sm text-amber-800 mt-1">
+                                We sent a link to <strong>{user.email}</strong>. Once you click it, this page will activate automatically.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                disabled={busy || isCheckingVerification}
+                                onClick={() => void checkEmailVerification(true)}
+                                className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors disabled:opacity-50 shadow-sm flex items-center gap-1.5"
+                            >
+                                {isCheckingVerification ? (
+                                    <>
+                                        <span className="inline-block animate-spin">⟳</span>
+                                        <span>Checking…</span>
+                                    </>
+                                ) : (
+                                    <span>Check status now</span>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={busy || isCheckingVerification}
+                                onClick={handleResendVerification}
+                                className="bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-semibold px-4 py-2.5 rounded-xl transition-colors disabled:opacity-50"
+                            >
+                                Resend email
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {message && <div className={`mb-6 p-4 rounded-xl ${message.type === 'error' ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-green-50 text-green-700 border border-green-100'}`}>{message.text}</div>}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
                 {[['Sent', stats.submittedCount || 0], ['Approved', stats.approvedCount || 0], ['Rejected', stats.rejectedCount || 0], ['XP', contributorXp]].map(([label, value]) => <div key={String(label)} className="bg-white border rounded-2xl p-4 text-center shadow-sm"><div className="text-3xl font-bold text-primary-700">{value}</div><div className="text-sm text-gray-500">{label}</div></div>)}
             </div>
@@ -165,15 +297,15 @@ export default function ContributePage() {
                 <form onSubmit={handleSubmit} className="bg-white border rounded-3xl p-6 shadow-sm space-y-4">
                     <div><h2 className="text-2xl font-bold text-primary-900">Submit an exam</h2><p className="text-gray-500 text-sm">Use a Google Drive link accessible to anyone with the link.</p></div>
                     <div className="grid sm:grid-cols-3 gap-3">
-                        <select value={form.system} onChange={(e) => { const system = e.target.value; const year = modules.find((m) => m.system === system)?.year || ''; const semester = modules.find((m) => m.system === system && m.year === year)?.semester || ''; setForm({ ...form, system, academicYear: year, semester, moduleName: '' }); }} className="border rounded-xl p-3"><option>LMD</option><option>ING</option></select>
-                        <select required value={form.academicYear} onChange={(e) => { const academicYear = e.target.value; const semester = modules.find((m) => m.system === form.system && m.year === academicYear)?.semester || ''; setForm({ ...form, academicYear, semester, moduleName: '' }); }} className="border rounded-xl p-3"><option value="">Year</option>{availableYears.map((year) => <option key={year}>{year}</option>)}</select>
-                        <select required value={form.semester} onChange={(e) => setForm({ ...form, semester: e.target.value, moduleName: '' })} className="border rounded-xl p-3"><option value="">Semester</option>{availableSemesters.map((semester) => <option key={semester}>{semester}</option>)}</select>
+                        <select value={form.system} onChange={(e) => { const system = e.target.value; const year = modules.find((m) => m.system === system)?.year || ''; const semester = modules.find((m) => m.system === system && m.year === year)?.semester || ''; setForm({ ...form, system, academicYear: year, semester, moduleName: '' }); }} className="border rounded-xl p-3 bg-white"><option>LMD</option><option>ING</option></select>
+                        <select required value={form.academicYear} onChange={(e) => { const academicYear = e.target.value; const semester = modules.find((m) => m.system === form.system && m.year === academicYear)?.semester || ''; setForm({ ...form, academicYear, semester, moduleName: '' }); }} className="border rounded-xl p-3 bg-white"><option value="">Year</option>{availableYears.map((year) => <option key={year}>{year}</option>)}</select>
+                        <select required value={form.semester} onChange={(e) => setForm({ ...form, semester: e.target.value, moduleName: '' })} className="border rounded-xl p-3 bg-white"><option value="">Semester</option>{availableSemesters.map((semester) => <option key={semester}>{semester}</option>)}</select>
                     </div>
-                    <select required value={form.moduleName} onChange={(e) => setForm({ ...form, moduleName: e.target.value })} className="w-full border rounded-xl p-3"><option value="">Select module</option>{availableModules.map((item) => <option key={item.module}>{item.module}</option>)}</select>
+                    <select required value={form.moduleName} onChange={(e) => setForm({ ...form, moduleName: e.target.value })} className="w-full border rounded-xl p-3 bg-white"><option value="">Select module</option>{availableModules.map((item) => <option key={item.module}>{item.module}</option>)}</select>
                     <div className="grid sm:grid-cols-2 gap-3"><input required maxLength={20} placeholder="Exam year (e.g. 2025)" value={form.examYear} onChange={(e) => setForm({ ...form, examYear: e.target.value })} className="border rounded-xl p-3" /><input required maxLength={160} placeholder="University" value={form.university} onChange={(e) => setForm({ ...form, university: e.target.value })} className="border rounded-xl p-3" /></div>
                     <input required type="url" placeholder="https://drive.google.com/file/d/..." value={form.driveUrl} onChange={(e) => setForm({ ...form, driveUrl: e.target.value })} className="w-full border rounded-xl p-3" />
                     <input required minLength={2} maxLength={60} placeholder="Name shown on honor board" value={form.contributorName} onChange={(e) => setForm({ ...form, contributorName: e.target.value })} className="w-full border rounded-xl p-3" />
-                    <button disabled={busy || !user.emailVerified || availableModules.length === 0} className="w-full bg-primary text-white rounded-xl p-3 font-bold disabled:opacity-50">{busy ? 'Sending…' : 'Send for review'}</button>
+                    <button disabled={busy || !user.emailVerified || availableModules.length === 0} className="w-full bg-primary hover:bg-primary-hover text-white rounded-xl p-3 font-bold disabled:opacity-50 transition-colors shadow-md">{busy ? 'Sending…' : 'Send for review'}</button>
                 </form>
                 <section className="bg-white border rounded-3xl p-6 shadow-sm">
                     <h2 className="text-2xl font-bold text-primary-900 mb-4">Your submissions</h2>
