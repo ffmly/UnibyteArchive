@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { requireAdmin } from '@/lib/auth';
+import { requireStaff } from '@/lib/auth';
 import { FieldValue, getAdminDb } from '@/lib/firebase-admin';
 import { cleanText } from '@/lib/submissions';
 import type { Query } from 'firebase-admin/firestore';
+import { writeAuditLog } from '@/lib/audit-log';
+import { rejectUntrustedMutation } from '@/lib/request-security';
 
 export async function GET(request: Request) {
-    if (!(await requireAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await requireStaff(['owner', 'admin', 'reviewer']))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     try {
         const status = new URL(request.url).searchParams.get('status');
         let query: Query = getAdminDb().collection('submissions');
@@ -25,8 +27,11 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-    const reviewer = await requireAdmin();
-    if (!reviewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const staff = await requireStaff(['owner', 'admin', 'reviewer']);
+    if (!staff) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const reviewer = staff.user;
     try {
         const body = await request.json();
         const id = cleanText(body.id, 100);
@@ -86,6 +91,7 @@ export async function PATCH(request: Request) {
         revalidatePath('/', 'layout');
         revalidatePath('/leaderboard');
         revalidatePath('/api/leaderboard');
+        await writeAuditLog({ actor: reviewer, action: 'submission.review', targetType: 'submission', targetId: id, metadata: { decision, rejectionReason }, request });
         return NextResponse.json({ success: true });
     } catch (error) {
         const message = error instanceof Error ? error.message : '';
@@ -98,8 +104,11 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-    const reviewer = await requireAdmin();
-    if (!reviewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const staff = await requireStaff(['owner', 'admin']);
+    if (!staff) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const reviewer = staff.user;
     try {
         const body = await request.json();
         const id = cleanText(body.id, 100);
@@ -144,6 +153,7 @@ export async function DELETE(request: Request) {
 
         // Delete the submission document
         await submissionRef.delete();
+        await writeAuditLog({ actor: reviewer, action: 'submission.delete', targetType: 'submission', targetId: id, metadata: { previousStatus: sub.status }, request });
 
         revalidatePath('/', 'layout');
         revalidatePath('/leaderboard');

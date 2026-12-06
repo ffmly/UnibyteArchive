@@ -3,9 +3,14 @@ import { revalidatePath } from 'next/cache';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireAdmin } from '@/lib/auth';
 import { cleanText } from '@/lib/submissions';
+import { writeAuditLog } from '@/lib/audit-log';
+import { rejectUntrustedMutation } from '@/lib/request-security';
 
 export async function POST(request: Request) {
-    if (!(await requireAdmin())) {
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const admin = await requireAdmin();
+    if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
@@ -33,7 +38,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Subject already exists in this semester' }, { status: 400 });
         }
 
-        await db.collection('exams').add({
+        const created = await db.collection('exams').add({
             system,
             year,
             semester,
@@ -41,6 +46,7 @@ export async function POST(request: Request) {
             exams: [],
             createdAt: Date.now(),
         });
+        await writeAuditLog({ actor: admin, action: 'module.create', targetType: 'module', targetId: created.id, metadata: { system, year, semester, moduleName }, request });
 
         revalidatePath('/', 'layout');
         revalidatePath('/api/exams');
@@ -52,7 +58,10 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-    if (!(await requireAdmin())) {
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const admin = await requireAdmin();
+    if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
@@ -112,6 +121,7 @@ export async function DELETE(request: Request) {
         }
 
         await docRef.delete();
+        await writeAuditLog({ actor: admin, action: 'module.delete', targetType: 'module', targetId: docRef.id, metadata: { system, year, semester, moduleName, examsRemoved: exams.length }, request });
         revalidatePath('/', 'layout');
         revalidatePath('/leaderboard');
         revalidatePath('/api/leaderboard');

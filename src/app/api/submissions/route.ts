@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { FieldValue, getAdminAuth, getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
 import { cleanText, extractGoogleDriveId, publicDriveUrl } from '@/lib/submissions';
+import { rejectUntrustedMutation } from '@/lib/request-security';
+import { writeAuditLog } from '@/lib/audit-log';
 
 export async function GET() {
     const user = await getSessionUser();
@@ -24,6 +26,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
     if (!hasFirebaseAdminConfig()) return NextResponse.json({ error: 'Firebase is not configured' }, { status: 503 });
     const user = await getSessionUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -81,6 +85,7 @@ export async function POST(request: Request) {
                 updatedAt: now,
             }, { merge: true });
         });
+        await writeAuditLog({ actor: user, action: 'submission.create', targetType: 'submission', targetId: submissionRef.id, metadata: { system, academicYear, semester, moduleName }, request });
         return NextResponse.json({ success: true, id: submissionRef.id }, { status: 201 });
     } catch (error) {
         if (error instanceof Error && error.message === 'DUPLICATE_DRIVE_FILE') return NextResponse.json({ error: 'This Drive file was already submitted' }, { status: 409 });

@@ -3,6 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { FieldValue, getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
 import { requireAdmin } from '@/lib/auth';
 import { cleanText, extractGoogleDriveId } from '@/lib/submissions';
+import { writeAuditLog } from '@/lib/audit-log';
+import { rejectUntrustedMutation } from '@/lib/request-security';
 
 // Helper: get all exams docs as array sorted by createdAt
 async function getAllExams() {
@@ -23,7 +25,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-    if (!(await requireAdmin())) {
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const admin = await requireAdmin();
+    if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
@@ -56,6 +61,7 @@ export async function POST(request: Request) {
 
         const docRef = snapshot.docs[0].ref;
         await docRef.update({ exams: FieldValue.arrayUnion({ year: examYear, university, drive_id }) });
+        await writeAuditLog({ actor: admin, action: 'exam.create', targetType: 'exam', targetId: drive_id, metadata: { moduleId: docRef.id, examYear, university }, request });
 
         revalidatePath('/', 'layout');
         revalidatePath('/api/exams');
@@ -67,7 +73,10 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-    if (!(await requireAdmin())) {
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const admin = await requireAdmin();
+    if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
@@ -168,6 +177,7 @@ export async function DELETE(request: Request) {
 
         // 4. Update the subject doc
         await docRef.update({ exams: filtered });
+        await writeAuditLog({ actor: admin, action: 'exam.delete', targetType: 'exam', targetId: drive_id, metadata: { moduleId: docRef.id, contributorUid }, request });
 
         // 5. Revalidate pages & cache
         revalidatePath('/', 'layout');

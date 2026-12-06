@@ -4,6 +4,8 @@ import { requireAdmin } from '@/lib/auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { getContributorLevel, xpFromApproved } from '@/lib/contributor-rewards';
 import { cleanText } from '@/lib/submissions';
+import { writeAuditLog } from '@/lib/audit-log';
+import { rejectUntrustedMutation } from '@/lib/request-security';
 
 export async function GET() {
     if (!(await requireAdmin())) {
@@ -39,7 +41,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-    if (!(await requireAdmin())) {
+    const rejected = rejectUntrustedMutation(request);
+    if (rejected) return rejected;
+    const admin = await requireAdmin();
+    if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
@@ -60,6 +65,7 @@ export async function POST(request: Request) {
                 });
                 await batch.commit();
             }
+            await writeAuditLog({ actor: admin, action: 'leaderboard.clear', targetType: 'leaderboard', metadata: { affected: snapshot.size }, request });
 
             revalidatePath('/', 'layout');
             revalidatePath('/leaderboard');
@@ -99,6 +105,7 @@ export async function POST(request: Request) {
                 });
                 await batch.commit();
             }
+            await writeAuditLog({ actor: admin, action: 'leaderboard.recalculate', targetType: 'leaderboard', metadata: { affected: statsSnapshot.size }, request });
 
             revalidatePath('/', 'layout');
             revalidatePath('/leaderboard');
@@ -126,6 +133,7 @@ export async function POST(request: Request) {
                 approvedCount: 0,
                 updatedAt: Date.now(),
             });
+            await writeAuditLog({ actor: admin, action: 'leaderboard.reset_user', targetType: 'contributor', targetId: uid, request });
 
             revalidatePath('/', 'layout');
             revalidatePath('/leaderboard');

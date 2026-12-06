@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { signInWithEmailAndPassword, signOut } from "@firebase/auth";
 import { getFirebaseClientAuth } from "@/lib/firebase-client";
+import Link from 'next/link';
 
 type Tab = 'overview' | 'submissions' | 'explorer' | 'subjects' | 'exams' | 'leaderboard';
 type ReviewSubmission = {
@@ -56,6 +57,8 @@ type LeaderboardContributor = {
 };
 
 export default function AdminDashboard() {
+    const [isOwner, setIsOwner] = useState(false);
+    const [staffRole, setStaffRole] = useState('');
     const [activeTab, setActiveTab] = useState<Tab>('overview');
 
     // Auth States
@@ -98,6 +101,9 @@ export default function AdminDashboard() {
                 const data = await res.json();
                 if (data.authenticated) {
                     setIsAuthenticated(true);
+                    setIsOwner(Boolean(data.isOwner));
+                    setStaffRole(data.role || '');
+                    if (data.role === 'reviewer') setActiveTab('submissions');
                 }
             } catch (error) {
                 console.error("Auth check failed", error);
@@ -150,7 +156,11 @@ export default function AdminDashboard() {
                 body: JSON.stringify({ idToken })
             });
             if (res.ok) {
+                const data = await res.json();
                 setIsAuthenticated(true);
+                setIsOwner(Boolean(data.role === 'owner'));
+                setStaffRole(data.role || '');
+                if (data.role === 'reviewer') setActiveTab('submissions');
             } else {
                 const data = await res.json();
                 setLoginError(data.error || 'Invalid credentials');
@@ -166,6 +176,8 @@ export default function AdminDashboard() {
         await fetch('/api/auth', { method: 'DELETE' });
         try { await signOut(getFirebaseClientAuth()); } catch { /* Session is already cleared. */ }
         setIsAuthenticated(false);
+        setIsOwner(false);
+        setStaffRole('');
         setLoginForm({ email: '', password: '' });
     };
 
@@ -550,13 +562,16 @@ export default function AdminDashboard() {
                 {/* Sidebar Navigation */}
                 <div className="w-full md:w-64 bg-gray-50 border-r border-gray-100 p-6 z-10 flex flex-col gap-2 shrink-0">
                     <h2 className="text-xl font-bold text-primary-900 mb-6">Admin Panel</h2>
-                    <button onClick={() => { setActiveTab('overview'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'overview' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Overview & Analytics</button>
-                    <button onClick={() => { setActiveTab('submissions'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'submissions' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Contributor Review ({reviewSubmissions.filter((item) => item.status === 'pending').length})</button>
+                    {staffRole !== 'reviewer' && <button onClick={() => { setActiveTab('overview'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'overview' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Overview & Analytics</button>}
+                    {staffRole !== 'operations' && <button onClick={() => { setActiveTab('submissions'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'submissions' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Contributor Review ({reviewSubmissions.filter((item) => item.status === 'pending').length})</button>}
+                    {staffRole !== 'reviewer' && staffRole !== 'operations' && <>
                     <button onClick={() => { setActiveTab('explorer'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'explorer' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Exams & Uploads</button>
                     <button onClick={() => { setActiveTab('subjects'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'subjects' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Subject Management</button>
                     <button onClick={() => { setActiveTab('exams'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'exams' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Link New Exam</button>
                     <button onClick={() => { setActiveTab('leaderboard'); setStatus({ type: '', message: '' }) }} className={`text-left px-4 py-3 rounded-xl font-medium transition-colors ${activeTab === 'leaderboard' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-200'}`}>Leaderboard</button>
+                    </>}
 
+                    {isOwner && <Link href="/owner" className="rounded-xl bg-blue-50 px-4 py-3 font-semibold text-blue-700">Owner Dashboard →</Link>}
                     <button onClick={handleLogout} className="mt-auto text-left px-4 py-3 rounded-xl font-medium text-red-500 hover:bg-red-50 transition-colors">Sign Out</button>
                 </div>
 
@@ -568,7 +583,7 @@ export default function AdminDashboard() {
                         </div>
                     )}
 
-                    {isLoadingData && !examsData.length ? (
+                    {isLoadingData ? (
                         <div className="flex items-center justify-center h-64">
                             <div className="animate-pulse flex flex-col items-center">
                                 <div className="h-12 w-12 rounded-full border-4 border-primary border-t-transparent animate-spin mb-4"></div>
@@ -636,7 +651,7 @@ export default function AdminDashboard() {
                                                         <a href={item.driveUrl} target="_blank" rel="noreferrer" className="border border-primary-200 text-primary-700 hover:bg-primary-50 px-4 py-2 rounded-xl font-semibold transition-colors">Open Drive</a>
                                                         <button disabled={isSubmitting} onClick={() => handleReview(item, 'approved')} className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-xl font-semibold disabled:opacity-50 transition-colors">Approve</button>
                                                         <button disabled={isSubmitting} onClick={() => handleReview(item, 'rejected')} className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-xl font-semibold disabled:opacity-50 transition-colors">Reject</button>
-                                                        <button disabled={isSubmitting} onClick={() => handleDeleteSubmission(item.id)} className="border border-gray-200 text-gray-600 hover:bg-gray-100 px-3 py-2 rounded-xl text-sm transition-colors" title="Delete submission record">Delete</button>
+                                                        {staffRole !== 'reviewer' && <button disabled={isSubmitting} onClick={() => handleDeleteSubmission(item.id)} className="border border-gray-200 text-gray-600 hover:bg-gray-100 px-3 py-2 rounded-xl text-sm transition-colors" title="Delete submission record">Delete</button>}
                                                     </div>
                                                 </div>
                                             </article>
@@ -654,7 +669,7 @@ export default function AdminDashboard() {
                                                         </div>
                                                         <div className="flex items-center gap-2">
                                                             <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${item.status === 'approved' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{item.status}</span>
-                                                            <button onClick={() => handleDeleteSubmission(item.id)} className="text-xs text-gray-400 hover:text-red-500 px-2 py-1">Delete</button>
+                                                            {staffRole !== 'reviewer' && <button onClick={() => handleDeleteSubmission(item.id)} className="text-xs text-gray-400 hover:text-red-500 px-2 py-1">Delete</button>}
                                                         </div>
                                                     </div>
                                                 ))}
