@@ -10,7 +10,8 @@ The team chose **new Supabase Auth accounts**. Firebase passwords and UIDs will 
 
 1. The selected project is `ohjqnodpjldysngggdox` (`https://ohjqnodpjldysngggdox.supabase.co`). Its Auth and server secret endpoints responded successfully. The connected Supabase dashboard integration does not have permission to this project, so schema changes require the project's Session pooler connection string or dashboard access.
 2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and server-only `SUPABASE_SECRET_KEY` locally and in the target Vercel environment. Add the new owner's Supabase Auth UUID to `SUPABASE_OWNER_USER_IDS` after that account exists. Never prefix the secret key with `NEXT_PUBLIC_`.
-3. Apply the SQL migration in `supabase/migrations/` to the selected project, then run Supabase security and performance advisors. Every exposed application table has RLS enabled and no browser policies. `healthcheck` is the only public SELECT policy.
+3. Download the project CA certificate from Supabase Dashboard → Database Settings → SSL Configuration. Run `node scripts/apply-supabase-migrations.mjs <path-to-prod-ca-2021.crt>` using the supplied Session pooler host. The script verifies TLS and records migration checksums in the private `archive_internal.migrations` table. Then run Supabase security and performance advisors. Every exposed application table has RLS enabled and no browser policies. `healthcheck` is the only public SELECT policy.
+   This direct migration runner does not update Supabase CLI migration history. Do not run `supabase db push` against the same project until the history is baselined or these migrations will be replayed.
 4. Run `node scripts/migrate-firebase-to-supabase.mjs` first. After reviewing the counts, run it with `--apply` against the selected project. It upserts by legacy IDs so a retry is safe; verify row counts and spot-check several archive links before cutover.
 5. Replace Firebase Auth, session routes and Firestore calls with Supabase Auth and server-only database calls. Use verified `getClaims()`/`getUser()` server-side, never a cookie or user-editable metadata for authorization. Preserve owner/admin/reviewer/operations boundaries and all audit events.
 6. Test signup, email verification, submission, approval/rejection, leaderboard XP, staff onboarding/disable, owner plans, and archive routes in Preview. Switch Vercel Production only after a complete pass and a backup. Retain Firebase data as a rollback source until reconciliation is complete.
@@ -23,7 +24,7 @@ Supabase says Free projects may pause after a week of low activity, and a few da
 
 ## Open decisions and checks
 
-- The user supplied the project URL, publishable, legacy anon, service-role and secret keys, and database password. All are in ignored `.env.local`; only the URL and publishable key are configured for the GitHub Actions keepalive. The Session pooler host is still needed for SQL migrations from this IPv4-only machine.
+- The user supplied the project URL, publishable, legacy anon, service-role and secret keys, database password and Session pooler host. All are in ignored `.env.local`; only the URL and publishable key are configured for the GitHub Actions keepalive. The Supabase CA certificate is still needed to verify TLS before sending the database password.
 - The new Supabase owner will use the current Firebase owner's email. The UID changes, and the new account still needs email confirmation and the `SUPABASE_OWNER_USER_IDS` setting.
 - Configure Supabase Auth site URL, redirect allowlist, email confirmation and production email delivery before inviting users.
 - Set project backups, budget alerts and audit export/retention. Keep the Supabase secret key out of GitHub Actions.
