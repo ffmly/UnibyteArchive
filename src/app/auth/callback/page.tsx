@@ -36,7 +36,13 @@ export default function AuthCallbackPage() {
       if (userError || !user) throw new Error('Verification link is invalid or expired.');
       window.location.replace(destination);
     }
-    void finish().catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : 'Verification failed'); });
+    void finish().catch((reason) => {
+      if (!active) return;
+      const message = reason instanceof Error ? reason.message : 'Verification failed';
+      setError(/PKCE code verifier not found/i.test(message)
+        ? 'This link was opened in a different browser. Your email may already be verified; return to sign in with your password or request a new link.'
+        : message);
+    });
     return () => { active = false; };
   }, []);
 
