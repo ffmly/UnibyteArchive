@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { FieldValue, getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
 import { requireAdmin } from '@/lib/auth';
 import { cleanText, extractGoogleDriveId } from '@/lib/submissions';
-import { writeAuditLog } from '@/lib/audit-log';
+import { buildAuditRecord } from '@/lib/audit-log';
 import { rejectUntrustedMutation } from '@/lib/request-security';
 
 // Helper: get all exams docs as array sorted by createdAt
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
         const university = cleanText(body.university, 160);
         const drive_id = extractGoogleDriveId(body.drive_id);
 
-        if (!system || !year || !semester || !moduleName || !examYear || !university || !drive_id) {
+        if (!['LMD', 'ING'].includes(system) || !year || !/^S\d{1,2}$/.test(semester) || !moduleName || !examYear || !university || !drive_id) {
             return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
         }
 
@@ -60,13 +60,22 @@ export async function POST(request: Request) {
         }
 
         const docRef = snapshot.docs[0].ref;
-        await docRef.update({ exams: FieldValue.arrayUnion({ year: examYear, university, drive_id }) });
-        await writeAuditLog({ actor: admin, action: 'exam.create', targetType: 'exam', targetId: drive_id, metadata: { moduleId: docRef.id, examYear, university }, request });
+        const audit = buildAuditRecord({ actor: admin, action: 'exam.create', targetType: 'exam', targetId: drive_id, metadata: { moduleId: docRef.id, examYear, university }, request });
+        await db.runTransaction(async (transaction) => {
+            const moduleDoc = await transaction.get(docRef);
+            if (!moduleDoc.exists) throw new Error('MODULE_NOT_FOUND');
+            const existing: Array<{ drive_id?: string }> = moduleDoc.data()?.exams || [];
+            if (existing.some((exam) => exam.drive_id === drive_id)) throw new Error('EXAM_EXISTS');
+            transaction.update(docRef, { exams: FieldValue.arrayUnion({ year: examYear, university, drive_id }) });
+            transaction.create(db.collection('auditLogs').doc(audit.id), audit);
+        });
 
         revalidatePath('/', 'layout');
         revalidatePath('/api/exams');
         return NextResponse.json({ success: true, message: 'Exam added successfully!' }, { status: 200 });
     } catch (error) {
+        if (error instanceof Error && error.message === 'MODULE_NOT_FOUND') return NextResponse.json({ error: 'Parent subject no longer exists' }, { status: 404 });
+        if (error instanceof Error && error.message === 'EXAM_EXISTS') return NextResponse.json({ error: 'Exam already exists in this subject' }, { status: 409 });
         console.error('Error saving exam:', error);
         return NextResponse.json({ error: 'Internal server error while saving exam' }, { status: 500 });
     }
@@ -127,57 +136,35 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: 'Parent subject or exam not found.' }, { status: 404 });
         }
 
-        const exams: Array<{ drive_id?: string; contributorUid?: string; contributorName?: string } & Record<string, unknown>> = docData.exams || [];
-        const targetExam = exams.find((e) => e.drive_id === drive_id);
-        const filtered = exams.filter((e) => e.drive_id !== drive_id);
-
-        if (filtered.length === exams.length) {
-            return NextResponse.json({ error: 'Exam not found to delete.' }, { status: 404 });
-        }
-
-        // 2. Identify contributor and update submission
-        let contributorUid = targetExam?.contributorUid;
-
-        // Check submissions collection by driveId doc ID or field
-        const submissionRef = db.collection('submissions').doc(drive_id);
-        const subDoc = await submissionRef.get();
-        let matchedSubRef = subDoc.exists ? submissionRef : null;
-
-        if (!matchedSubRef) {
-            const subQuery = await db.collection('submissions').where('driveId', '==', drive_id).limit(1).get();
-            if (!subQuery.empty) {
-                matchedSubRef = subQuery.docs[0].ref;
-                contributorUid = contributorUid || subQuery.docs[0].data().contributorUid;
-            }
-        } else {
-            contributorUid = contributorUid || subDoc.data()?.contributorUid;
-        }
-
-        if (matchedSubRef) {
-            await matchedSubRef.update({
-                status: 'rejected',
-                rejectionReason: 'Exam unlinked/removed from archive by administrator.',
-                updatedAt: Date.now(),
+        const targetRef = docRef;
+        const directSubRef = db.collection('submissions').doc(drive_id);
+        const legacySubQuery = await db.collection('submissions').where('driveId', '==', drive_id).limit(1).get();
+        const legacySubRef = legacySubQuery.docs[0]?.ref;
+        await db.runTransaction(async (transaction) => {
+            const moduleDoc = await transaction.get(targetRef);
+            if (!moduleDoc.exists) throw new Error('MODULE_NOT_FOUND');
+            const exams: Array<{ drive_id?: string }> = moduleDoc.data()?.exams || [];
+            const filtered = exams.filter((exam) => exam.drive_id !== drive_id);
+            if (filtered.length === exams.length) throw new Error('EXAM_NOT_FOUND');
+            let subDoc = await transaction.get(directSubRef);
+            if (!subDoc.exists && legacySubRef) subDoc = await transaction.get(legacySubRef);
+            const sub = subDoc.data();
+            const approvedSub = subDoc.exists && sub?.status === 'approved' && sub?.driveId === drive_id;
+            const statsRef = approvedSub && sub?.contributorUid ? db.collection('contributorStats').doc(sub.contributorUid) : null;
+            const statsDoc = statsRef ? await transaction.get(statsRef) : null;
+            const now = Date.now();
+            transaction.update(targetRef, { exams: filtered });
+            if (approvedSub) transaction.update(subDoc.ref, {
+                status: 'rejected', rejectionReason: 'Exam unlinked/removed from archive by administrator.', updatedAt: now,
             });
-        }
-
-        // 3. Decrement approvedCount for the contributor
-        if (contributorUid) {
-            const statsRef = db.collection('contributorStats').doc(contributorUid);
-            const statsDoc = await statsRef.get();
-            if (statsDoc.exists) {
-                const currentApproved = Number(statsDoc.data()?.approvedCount || 0);
-                const nextApproved = Math.max(0, currentApproved - 1);
-                await statsRef.update({
-                    approvedCount: nextApproved,
-                    updatedAt: Date.now(),
-                });
-            }
-        }
-
-        // 4. Update the subject doc
-        await docRef.update({ exams: filtered });
-        await writeAuditLog({ actor: admin, action: 'exam.delete', targetType: 'exam', targetId: drive_id, metadata: { moduleId: docRef.id, contributorUid }, request });
+            if (statsRef && statsDoc?.exists) transaction.update(statsRef, {
+                approvedCount: Math.max(0, Number(statsDoc.data()?.approvedCount || 0) - 1),
+                rejectedCount: Number(statsDoc.data()?.rejectedCount || 0) + 1,
+                updatedAt: now,
+            });
+            const audit = buildAuditRecord({ actor: admin, action: 'exam.delete', targetType: 'exam', targetId: drive_id, metadata: { moduleId: targetRef.id, contributorUid: sub?.contributorUid || '' }, request });
+            transaction.create(db.collection('auditLogs').doc(audit.id), audit);
+        });
 
         // 5. Revalidate pages & cache
         revalidatePath('/', 'layout');
@@ -187,6 +174,8 @@ export async function DELETE(request: Request) {
 
         return NextResponse.json({ success: true, message: 'Exam deleted and student leaderboard counter updated!' }, { status: 200 });
     } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'MODULE_NOT_FOUND' || message === 'EXAM_NOT_FOUND') return NextResponse.json({ error: 'Parent subject or exam not found' }, { status: 404 });
         console.error('Error deleting exam:', error);
         return NextResponse.json({ error: 'Internal server error while deleting exam' }, { status: 500 });
     }

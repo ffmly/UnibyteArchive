@@ -33,7 +33,7 @@ All browser Firestore reads/writes are denied by `firestore.rules`; server Admin
 | `ownerPlans` | title, time, responsible UID, status | owner |
 | `auditLogs` | actor, action, target, outcome, time, IP hash | server only |
 
-Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. Staff management, owner plans, contributor submissions, review decisions/deletions, and module creation/deletion commit their audit records in the same Firestore transaction or batch as the data change. Other archive mutations still log afterward, so a logging failure can leave a successful action reported as failed. Logs are not an immutable external ledger: a Firebase project administrator can edit Firestore. Export logs to a separate append-only sink and set retention/alerts before claiming forensic completeness.
+Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. Staff management, owner plans, contributor submissions, review decisions/deletions, module and exam changes, and leaderboard resets commit their audit records in the same Firestore transaction or batch as the data change. Login/logout metadata is logged separately. Logs are not an immutable external ledger: a Firebase project administrator can edit Firestore. Export logs to a separate append-only sink and set retention/alerts before claiming forensic completeness.
 
 ## Environment and deployment
 
@@ -45,17 +45,17 @@ Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and c
 
 ## Release checklist
 
-1. Verify Firebase Auth Email/Password is enabled, authorized domains include `archive.unibyteclub.tech`, and Firestore rules are deny-all for browsers.
+1. Firebase Auth Email/Password signup and direct action-link generation for `archive.unibyteclub.tech` passed on 2026-12-08. Direct Firestore REST reads were denied with HTTP 403 both anonymously and with an owner Firebase ID token, matching the deny-all browser rules.
 2. Set owner UID and all server secrets in Vercel Production, then redeploy. Confirm `/owner` is inaccessible to contributor/admin UIDs and accessible to the intended owner.
-3. Test on staging with dummy users: signup, email verification, submission, review approval/rejection, archive view, leaderboard, staff onboarding/disable, calendar and audit events.
+3. Repeat the live dummy-user flow on staging once Preview is configured. The production flow passed on 2026-12-08: signup, email verification, submission, approval, rejection with reason, contributor dashboards, public archive, leaderboard XP, staff onboarding/disable, and owner plan creation/update. Test records and users were removed afterward; audit events remain.
 4. Review `npm audit --omit=dev`, TypeScript, ESLint, production build, and production runtime logs. TypeScript, ESLint and build passed on 2026-12-08. The npm registry was unreachable for the audit on that date; retry it before launch.
 5. Configure Firebase budget alerts, Vercel request/rate limits, backup/export policy, audit retention, incident contact, and a rollback deployment.
 
 ## Known launch blockers and limits
 
 - Dependency audit initially returned 2 critical and 8 moderate advisories. The lockfile was updated to Next.js 16.5.0 and patched transitive dependencies; `npm audit --omit=dev` now reports zero vulnerabilities on 2026-12-06. Re-run it for each release.
-- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in, authenticated owner overview, plan creation/update, staff onboarding, reviewer permissions and disabled-account revocation passed live tests on 2026-12-08. The site domain is not allowlisted for Firebase Auth action links, so the tested Firebase-hosted fallback is used. Preview has not been configured.
+- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in, authenticated owner overview, plan creation/update, staff onboarding, reviewer permissions and disabled-account revocation passed live tests on 2026-12-08. The user added the site domain to Firebase Auth Authorized domains; direct action-link generation then passed. Contributor signup, verification, submission, approval/rejection, dashboard, archive, leaderboard XP, and deletion also passed live tests with temporary data. Preview has not been configured.
 - Full Cloudflare security-audit-skill execution requires an OS-enforced offline sandbox and independent verifier agents; the current host has not demonstrated those controls. See the separate audit report.
 - Anonymous analytics writes can incur Firestore cost. Apply platform rate limiting or aggregate server-side before a high-traffic launch.
-- Archive exam and leaderboard mutations outside the review path need transactional audit or outbox semantics before calling the log complete.
+- Audit retention, external export and alerting still need operational setup. The source commits the main data changes and audit events together, but the Firebase project administrators can edit both.
 - Existing Google Drive links are syntactically checked; availability, ownership, safe content, and public sharing still require reviewer verification.

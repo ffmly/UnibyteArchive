@@ -4,7 +4,7 @@ import { requireAdmin } from '@/lib/auth';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { getContributorLevel, xpFromApproved } from '@/lib/contributor-rewards';
 import { cleanText } from '@/lib/submissions';
-import { writeAuditLog } from '@/lib/audit-log';
+import { buildAuditRecord } from '@/lib/audit-log';
 import { rejectUntrustedMutation } from '@/lib/request-security';
 
 export async function GET() {
@@ -53,19 +53,13 @@ export async function POST(request: Request) {
         const action = cleanText(body.action, 30);
 
         if (action === 'clear') {
-            // Reset all contributorStats approvedCount to 0
             const snapshot = await db.collection('contributorStats').get();
-            if (!snapshot.empty) {
-                const batch = db.batch();
-                snapshot.docs.forEach((doc) => {
-                    batch.update(doc.ref, {
-                        approvedCount: 0,
-                        updatedAt: Date.now(),
-                    });
-                });
-                await batch.commit();
-            }
-            await writeAuditLog({ actor: admin, action: 'leaderboard.clear', targetType: 'leaderboard', metadata: { affected: snapshot.size }, request });
+            if (snapshot.size > 400) return NextResponse.json({ error: 'Too many contributors for a single reset; use a maintenance job' }, { status: 409 });
+            const batch = db.batch();
+            snapshot.docs.forEach((doc) => batch.update(doc.ref, { approvedCount: 0, updatedAt: Date.now() }));
+            const audit = buildAuditRecord({ actor: admin, action: 'leaderboard.clear', targetType: 'leaderboard', metadata: { affected: snapshot.size }, request });
+            batch.create(db.collection('auditLogs').doc(audit.id), audit);
+            await batch.commit();
 
             revalidatePath('/', 'layout');
             revalidatePath('/leaderboard');
@@ -93,19 +87,14 @@ export async function POST(request: Request) {
             });
 
             const statsSnapshot = await db.collection('contributorStats').get();
-            if (!statsSnapshot.empty) {
-                const batch = db.batch();
-                statsSnapshot.docs.forEach((doc) => {
-                    const uid = doc.id;
-                    const correctCount = liveCounts[uid] || 0;
-                    batch.update(doc.ref, {
-                        approvedCount: correctCount,
-                        updatedAt: Date.now(),
-                    });
-                });
-                await batch.commit();
-            }
-            await writeAuditLog({ actor: admin, action: 'leaderboard.recalculate', targetType: 'leaderboard', metadata: { affected: statsSnapshot.size }, request });
+            if (statsSnapshot.size > 400) return NextResponse.json({ error: 'Too many contributors for a single recalculation; use a maintenance job' }, { status: 409 });
+            const batch = db.batch();
+            statsSnapshot.docs.forEach((doc) => batch.update(doc.ref, {
+                approvedCount: liveCounts[doc.id] || 0, updatedAt: Date.now(),
+            }));
+            const audit = buildAuditRecord({ actor: admin, action: 'leaderboard.recalculate', targetType: 'leaderboard', metadata: { affected: statsSnapshot.size }, request });
+            batch.create(db.collection('auditLogs').doc(audit.id), audit);
+            await batch.commit();
 
             revalidatePath('/', 'layout');
             revalidatePath('/leaderboard');
@@ -129,11 +118,11 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: 'Contributor not found' }, { status: 404 });
             }
 
-            await userStatsRef.update({
-                approvedCount: 0,
-                updatedAt: Date.now(),
-            });
-            await writeAuditLog({ actor: admin, action: 'leaderboard.reset_user', targetType: 'contributor', targetId: uid, request });
+            const batch = db.batch();
+            batch.update(userStatsRef, { approvedCount: 0, updatedAt: Date.now() });
+            const audit = buildAuditRecord({ actor: admin, action: 'leaderboard.reset_user', targetType: 'contributor', targetId: uid, request });
+            batch.create(db.collection('auditLogs').doc(audit.id), audit);
+            await batch.commit();
 
             revalidatePath('/', 'layout');
             revalidatePath('/leaderboard');
