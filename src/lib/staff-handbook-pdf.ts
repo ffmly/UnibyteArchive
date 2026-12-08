@@ -80,10 +80,15 @@ export async function makeStaffHandbookPdf(details: StaffDetails): Promise<Uint8
     ['NAME', details.name], ['ROLE', details.role.toUpperCase()], ['EMAIL', details.email],
     ['ACCOUNT ID', details.uid], ['SIGN IN', 'https://archive.unibyteclub.tech/admin'],
   ];
+  const arabicLabels: Record<string, string> = { NAME: 'الاسم', ROLE: 'الدور', EMAIL: 'البريد الإلكتروني',
+    'ACCOUNT ID': 'معرّف الحساب', 'SIGN IN': 'رابط الدخول' };
   let y = 610;
   for (const [label, value] of fields) {
     account.drawRectangle({ x: 55, y: y - 32, width: 485, height: 67, color: white });
     account.drawText(label, { x: 70, y: y + 12, font: bold, size: 9, color: blue });
+    const arabicLabel = arabicLabels[label];
+    account.drawText(arabicLabel, { x: 525 - arabicFont.widthOfTextAtSize(arabicLabel, 9),
+      y: y + 12, font: arabicFont, size: 9, color: blue });
     drawText(account, value, 70, y - 9, label === 'NAME' ? nameFont : regular, 11, navy, 450);
     y -= 81;
   }
@@ -111,6 +116,16 @@ export async function makeStaffHandbookPdf(details: StaffDetails): Promise<Uint8
     ['Keep an audit trail', 'Use the dashboard for administrative actions. Do not edit database records outside the approved workflow.'],
     ['Report problems', 'If you notice a suspicious account, broken link, exposed data or incorrect exam, inform the owner promptly.'],
   ];
+  const arabicRules = [
+    'استعمل كلمة سر قوية ولا تشارك رابط التفعيل أو الجلسة.',
+    'التزم بصلاحيات دورك واسأل الأونر قبل أي تغيير حساس.',
+    details.role === 'admin' ? 'راجع الطلبات والمواد والامتحانات قبل النشر.'
+      : details.role === 'operations' ? 'راقب الإحصائيات وبلّغ عن الأخطاء والنشاط غير المعتاد.'
+        : 'تحقق من الرابط والسنة والمادة وفسّر سبب الرفض.',
+    'احترم المساهمين ولا تكشف معلوماتهم الخاصة.',
+    'استعمل لوحة التحكم حتى يبقى كل إجراء مسجّلًا.',
+    'بلّغ الأونر فورًا عن رابط مكسور أو حساب مشبوه.',
+  ];
   let cursor = 675;
   for (let index = 0; index < items.length; index++) {
     const [title, description] = items[index];
@@ -118,6 +133,9 @@ export async function makeStaffHandbookPdf(details: StaffDetails): Promise<Uint8
     guide.drawText(String(index + 1), { x: 63, y: cursor - 3, font: bold, size: 10, color: white });
     guide.drawText(title, { x: 91, y: cursor, font: bold, size: 14, color: navy });
     drawText(guide, description, 91, cursor - 25, regular, 10.5, muted, 430);
+    const arabicRule = arabicRules[index];
+    guide.drawText(arabicRule, { x: 540 - arabicFont.widthOfTextAtSize(arabicRule, 9.5),
+      y: cursor - 61, font: arabicFont, size: 9.5, color: blue });
     cursor -= 92;
   }
   return document.save();

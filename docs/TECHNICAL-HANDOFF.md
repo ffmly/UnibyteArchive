@@ -54,7 +54,7 @@ The repeatable checks are `node scripts/e2e-supabase.mjs --apply`, `node scripts
 1. Deploy a Preview from the migration branch. Repeat signup, submission, staff PDF, review and all role denials in the browser, including mobile layout. The local test used admin-created test accounts and did not test real email delivery.
 2. Confirm owner email using a newly generated link after the new code is live. Never rely on the old link if it has expired. Verify `/owner` access and PDF generation in Production.
 3. Back up the Supabase database and verify the 52/24 archive records and Drive links on Preview. Keep Firebase data available for rollback.
-4. Configure Supabase Auth SMTP for reliable public signup mail, DB backup/restore, budget alerts, audit export and incident contacts. A public analytics endpoint can be spammed; add a Vercel rate rule before high traffic.
+4. Configure Supabase Auth custom SMTP before public signup. [Supabase's built-in sender only delivers to project-team addresses](https://supabase.com/docs/guides/auth/auth-smtp) and is not suitable for students. Test confirmation and recovery at a non-team address. Also set DB backup/restore, budget alerts, audit export and incident contacts. A public analytics endpoint can be spammed; add a Vercel rate rule before high traffic.
 5. Rotate the database password, secret key and legacy service-role JWT shared during setup, update Vercel and local env, then redeploy. Preserve the publishable key as public.
 6. Run Supabase security/performance advisors from a dashboard account with access. The connected integration lacked access to this project, so the advisor output was not available here.
 

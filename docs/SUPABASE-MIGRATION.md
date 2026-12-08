@@ -26,6 +26,6 @@ Supabase says Free projects may pause after a week of low activity, and a few da
 
 - The user supplied the project URL, publishable, legacy anon, service-role and secret keys, database password and Session pooler host. All are in ignored `.env.local`; only URL and publishable key are in GitHub Actions. A CA certificate was used for the DB connection.
 - The new Supabase owner account uses the Firebase owner's email and has an unconfirmed address. Owner access stays denied until a private verification link is opened. `SUPABASE_OWNER_USER_IDS` is already set locally and in Vercel.
-- Supabase Auth Site URL and redirect allowlist were configured and verified. Production email delivery and a real sign-up flow still need Preview testing.
+- Supabase Auth Site URL and redirect allowlist were configured and verified. Custom SMTP is required for public sign-up because Supabase's built-in sender only delivers to project-team addresses. Test delivery to a non-team address before cutover.
 - Set project backups, budget alerts and audit export/retention. Keep the Supabase secret key out of GitHub Actions.
 - Do not push this incomplete migration to `main` while Vercel auto-deploys the Firebase production site.
