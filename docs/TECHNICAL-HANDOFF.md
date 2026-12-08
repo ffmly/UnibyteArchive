@@ -33,7 +33,7 @@ All browser Firestore reads/writes are denied by `firestore.rules`; server Admin
 | `ownerPlans` | title, time, responsible UID, status | owner |
 | `auditLogs` | actor, action, target, outcome, time, IP hash | server only |
 
-Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. Staff management, owner plans, and submission decisions/deletions commit their audit records in the same Firestore transaction or batch as the data change. Other archive mutations still log afterward, so a logging failure can leave a successful action reported as failed. Logs are not an immutable external ledger: a Firebase project administrator can edit Firestore. Export logs to a separate append-only sink and set retention/alerts before claiming forensic completeness.
+Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. Staff management, owner plans, contributor submissions, review decisions/deletions, and module creation/deletion commit their audit records in the same Firestore transaction or batch as the data change. Other archive mutations still log afterward, so a logging failure can leave a successful action reported as failed. Logs are not an immutable external ledger: a Firebase project administrator can edit Firestore. Export logs to a separate append-only sink and set retention/alerts before claiming forensic completeness.
 
 ## Environment and deployment
 
@@ -54,8 +54,8 @@ Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and c
 ## Known launch blockers and limits
 
 - Dependency audit initially returned 2 critical and 8 moderate advisories. The lockfile was updated to Next.js 16.5.0 and patched transitive dependencies; `npm audit --omit=dev` now reports zero vulnerabilities on 2026-12-06. Re-run it for each release.
-- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in and authenticated owner overview have been checked. An initial staff onboarding test found that `archive.unibyteclub.tech` is not allowlisted as a Firebase Auth action domain; the fallback above addresses link generation, but end-to-end verification remains. Preview has not been configured.
+- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in, authenticated owner overview, plan creation/update, staff onboarding, reviewer permissions and disabled-account revocation passed live tests on 2026-12-08. The site domain is not allowlisted for Firebase Auth action links, so the tested Firebase-hosted fallback is used. Preview has not been configured.
 - Full Cloudflare security-audit-skill execution requires an OS-enforced offline sandbox and independent verifier agents; the current host has not demonstrated those controls. See the separate audit report.
 - Anonymous analytics writes can incur Firestore cost. Apply platform rate limiting or aggregate server-side before a high-traffic launch.
-- Archive/module/leaderboard mutations outside the review path need transactional audit or outbox semantics before calling the log complete.
+- Archive exam and leaderboard mutations outside the review path need transactional audit or outbox semantics before calling the log complete.
 - Existing Google Drive links are syntactically checked; availability, ownership, safe content, and public sharing still require reviewer verification.
