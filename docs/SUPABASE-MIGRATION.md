@@ -17,7 +17,7 @@ The team chose **new Supabase Auth accounts**. Firebase passwords and UIDs will 
 
 ## Keepalive workflow
 
-`.github/workflows/supabase-keepalive.yml` performs one read of the RLS-protected `healthcheck` row every day and can be run manually. Set GitHub repository variable `SUPABASE_URL` and repository secret `SUPABASE_PUBLISHABLE_KEY`, then run it with `workflow_dispatch` once and confirm success. It never uses the secret/service role key. This job only starts working after the schema is deployed and the GitHub settings exist.
+`.github/workflows/supabase-keepalive.yml` performs one read of the RLS-protected `healthcheck` row every eight hours and can be run manually. Set GitHub repository variable `SUPABASE_URL` and repository secret `SUPABASE_PUBLISHABLE_KEY`, then run it with `workflow_dispatch` once and confirm success. It never uses the secret/service role key. This job only starts working after the schema is deployed and the workflow reaches the default branch. The repository variable and secret were configured on 2026-12-08.
 
 Supabase says Free projects may pause after a week of low activity, and a few daily database requests usually help but **do not guarantee** continued service. A paid plan avoids inactivity pausing for a production service. See [Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing).
 

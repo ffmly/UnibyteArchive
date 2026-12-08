@@ -2,7 +2,7 @@ name: Supabase light database check
 
 on:
   schedule:
-    - cron: '17 7 * * *'
+    - cron: '17 7,15,23 * * *'
   workflow_dispatch:
 
 permissions:
