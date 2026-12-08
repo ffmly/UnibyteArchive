@@ -39,7 +39,7 @@ All application tables have RLS enabled. Browser `anon` and `authenticated` role
 
 Production and Preview Vercel are configured with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, sensitive `SUPABASE_SECRET_KEY`, and `SUPABASE_OWNER_USER_IDS`. The local `.env.local` also holds DB migration credentials and the legacy Firebase credentials. Never expose `SUPABASE_SECRET_KEY`, the database password or service-role JWT in `NEXT_PUBLIC_*`, GitHub Actions, source or client logs. Production Firebase variables remain only for rollback; remove them after a stable cutover and backup.
 
-Supabase Auth URL Configuration: Site URL `https://archive.unibyteclub.tech`; redirect URLs include `/auth/callback` and `/auth/reset-password`. This was configured on 2026-12-08 and verified by generating a link whose redirect host is the production domain. The new owner account exists but its email is **not confirmed**; owner access remains denied until the owner opens a fresh private verification link and sets a password. The Firebase owner email was also unverified, so do not bypass this gate.
+Supabase Auth URL Configuration: Site URL `https://archive.unibyteclub.tech`; redirect URLs include the Production callback and exact Preview callback URLs. This was configured on 2026-12-08 and verified by generating links for both hosts. The owner account's email was changed at the user's request without changing its UUID. Supabase shows the address as confirmed, and the owner reported that `/owner` opened in Preview.
 
 ## Migration and verification
 
@@ -52,9 +52,9 @@ The repeatable checks are `node scripts/e2e-supabase.mjs --apply`, `node scripts
 ## Before public cutover
 
 1. Deploy a Preview from the migration branch. Repeat signup, submission, staff PDF, review and all role denials in the browser, including mobile layout. The local test used admin-created test accounts and did not test real email delivery.
-2. Confirm owner email using a newly generated link after the new code is live. Never rely on the old link if it has expired. Verify `/owner` access and PDF generation in Production.
+2. The owner confirmed that `/owner` opens in Preview. Verify the same account and PDF generation in Production after cutover.
 3. Back up the Supabase database and verify the 52/24 archive records and Drive links on Preview. Keep Firebase data available for rollback.
-4. Resend has verified `unibyteclub.tech`, Namify DNS has the required sending records, and Supabase custom SMTP has sent a real signup email. [Token-hash email templates](AUTH-EMAIL-TEMPLATES.md) are configured; the second live signup confirmed email and opened the contributor dashboard across browsers. Finish the live recovery-link test at the club address. Also set DB backup/restore, budget alerts, audit export and incident contacts. A public analytics endpoint can be spammed; add a Vercel rate rule before high traffic.
+4. Resend has verified `unibyteclub.tech`, Namify DNS has the required sending records, and Supabase custom SMTP has sent real signup and recovery emails. [Token-hash email templates](AUTH-EMAIL-TEMPLATES.md) are configured; the second live signup confirmed email and opened the contributor dashboard across browsers, and password recovery/change/sign-in worked. The owner reported that the Preview dashboard opens. Also set DB backup/restore, budget alerts, audit export and incident contacts. A public analytics endpoint can be spammed; add a Vercel rate rule before high traffic.
 5. Rotate the database password, secret key and legacy service-role JWT shared during setup, update Vercel and local env, then redeploy. Preserve the publishable key as public.
 6. Run Supabase security/performance advisors from a dashboard account with access. The connected integration lacked access to this project, so the advisor output was not available here.
 
