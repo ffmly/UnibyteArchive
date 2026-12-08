@@ -40,7 +40,7 @@ try {
 
   for (const filename of files) {
     const sql = fs.readFileSync(path.join(migrationDir, filename), 'utf8');
-    const sha256 = createHash('sha256').update(sql).digest('hex');
+    const sha256 = createHash('sha256').update(sql.replace(/\r\n/g, '\n')).digest('hex');
     const existing = await client.query('select sha256 from archive_internal.migrations where filename = $1', [filename]);
     if (existing.rows.length) {
       if (existing.rows[0].sha256 !== sha256) throw new Error(`Applied migration was edited: ${filename}`);

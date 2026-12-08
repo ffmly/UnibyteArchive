@@ -1,15 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import {
-    createUserWithEmailAndPassword,
-    sendEmailVerification,
-    sendPasswordResetEmail,
-    signInWithEmailAndPassword,
-    signOut,
-    updateProfile,
-} from '@firebase/auth';
-import { getFirebaseClientAuth } from '@/lib/firebase-client';
+import { createBrowserSupabase } from '@/lib/supabase/browser';
 import { getContributorLevel, xpFromApproved } from '@/lib/contributor-rewards';
 
 type SessionUser = { uid: string; email: string; name: string; emailVerified: boolean; isAdmin: boolean };
@@ -63,28 +55,17 @@ export default function ContributePage() {
         return () => window.clearTimeout(timer);
     }, [loadDashboard]);
 
-    // Hidden Auto-Verification Checker: reloads Firebase user and syncs session without signing out
+    // Refresh the Supabase user after the verification link is opened.
     const checkEmailVerification = useCallback(async (showFeedback = false) => {
         if (isCheckingVerification) return false;
         setIsCheckingVerification(true);
         try {
-            const auth = getFirebaseClientAuth();
-            if (auth.currentUser) {
-                await auth.currentUser.reload();
-                if (auth.currentUser.emailVerified) {
-                    const idToken = await auth.currentUser.getIdToken(true);
-                    await fetch('/api/session', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ idToken }),
-                    });
+            const { data } = await createBrowserSupabase().auth.getUser();
+            if (data.user?.email_confirmed_at) {
                     await loadDashboard();
                     setMessage({ type: 'success', text: 'Email verified successfully! You can now submit exams.' });
                     return true;
-                }
             }
-
-            // Fallback: check session API directly (it checks live Firebase user record on the server)
             const sessionRes = await fetch('/api/session');
             const sessionData = await sessionRes.json();
             if (sessionData.authenticated && sessionData.user?.emailVerified) {
@@ -147,44 +128,47 @@ export default function ContributePage() {
         event.preventDefault();
         setBusy(true); setMessage(null);
         try {
-            const auth = getFirebaseClientAuth();
-            let credential;
+            const auth = createBrowserSupabase().auth;
             if (authMode === 'signup') {
                 if (authForm.name.trim().length < 2) throw new Error('Choose a public contributor name');
-                credential = await createUserWithEmailAndPassword(auth, authForm.email, authForm.password);
-                await updateProfile(credential.user, { displayName: authForm.name.trim() });
-                await sendEmailVerification(credential.user);
+                const { error } = await auth.signUp({ email: authForm.email, password: authForm.password,
+                    options: { data: { display_name: authForm.name.trim() }, emailRedirectTo: `${window.location.origin}/auth/callback?next=/contribute` } });
+                if (error) throw error;
             } else {
-                credential = await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
+                const { error } = await auth.signInWithPassword({ email: authForm.email, password: authForm.password });
+                if (error) throw error;
             }
-            const idToken = await credential.user.getIdToken(true);
-            const response = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }) });
-            if (!response.ok) throw new Error((await response.json()).error || 'Could not create session');
+            if (authMode === 'login') {
+                const response = await fetch('/api/session', { method: 'POST' });
+                if (!response.ok) throw new Error((await response.json()).error || 'Could not create session');
+            }
             await loadDashboard();
             setMessage({ type: 'success', text: authMode === 'signup' ? 'Account created. Check your inbox to verify your email.' : 'Welcome back!' });
         } catch (error) {
-            setMessage({ type: 'error', text: error instanceof Error ? error.message.replace('Firebase: ', '') : 'Authentication failed' });
+            setMessage({ type: 'error', text: error instanceof Error ? error.message : 'Authentication failed' });
         } finally { setBusy(false); }
     }
 
     async function handleResendVerification() {
         setBusy(true); setMessage(null);
         try {
-            const auth = getFirebaseClientAuth();
-            if (auth.currentUser) {
-                await sendEmailVerification(auth.currentUser);
+            const { data: { user } } = await createBrowserSupabase().auth.getUser();
+            if (user?.email) {
+                const { error } = await createBrowserSupabase().auth.resend({ type: 'signup', email: user.email,
+                    options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/contribute` } });
+                if (error) throw error;
                 setMessage({ type: 'success', text: 'Verification email resent! Please check your inbox and spam folder.' });
             } else {
                 setMessage({ type: 'error', text: 'Session expired. Please sign in again.' });
             }
         } catch (error) {
-            setMessage({ type: 'error', text: error instanceof Error ? error.message.replace('Firebase: ', '') : 'Failed to send verification email' });
+            setMessage({ type: 'error', text: error instanceof Error ? error.message : 'Failed to send verification email' });
         } finally { setBusy(false); }
     }
 
     async function handleLogout() {
         await fetch('/api/session', { method: 'DELETE' });
-        try { await signOut(getFirebaseClientAuth()); } catch { /* The server session is already cleared. */ }
+        await createBrowserSupabase().auth.signOut();
         setUser(null); setSubmissions([]); setStats({});
     }
 
@@ -194,7 +178,9 @@ export default function ContributePage() {
             return;
         }
         try {
-            await sendPasswordResetEmail(getFirebaseClientAuth(), authForm.email);
+            const { error } = await createBrowserSupabase().auth.resetPasswordForEmail(authForm.email,
+                { redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password` });
+            if (error) throw error;
             setMessage({ type: 'success', text: 'Password reset email sent.' });
         } catch {
             setMessage({ type: 'error', text: 'Could not send the reset email. Check the address and try again.' });

@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  outputFileTracingIncludes: { '/api/owner/staff/pdf': ['./public/fonts/NotoSansArabic.ttf'] },
   async headers() {
     return [{
       source: "/(.*)",

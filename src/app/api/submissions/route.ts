@@ -1,97 +1,66 @@
 import { NextResponse } from 'next/server';
-import { getSessionUser } from '@/lib/auth';
-import { FieldValue, getAdminAuth, getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
-import { cleanText, extractGoogleDriveId, publicDriveUrl } from '@/lib/submissions';
+import { getSupabaseUser } from '@/lib/supabase/access';
+import { createAdminSupabase } from '@/lib/supabase/admin';
+import { viewSubmission } from '@/lib/supabase/mappers';
+import { cleanText, extractGoogleDriveId } from '@/lib/submissions';
 import { rejectUntrustedMutation } from '@/lib/request-security';
-import { buildAuditRecord } from '@/lib/audit-log';
 
 export async function GET() {
-    const user = await getSessionUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    try {
-        const db = getAdminDb();
-        const [snapshot, statsDoc] = await Promise.all([
-            db.collection('submissions').where('contributorUid', '==', user.uid).get(),
-            db.collection('contributorStats').doc(user.uid).get(),
-        ]);
-        const submissions: Array<{ id: string; createdAt?: number } & Record<string, unknown>> = snapshot.docs
-            .map((doc) => ({ id: doc.id, ...doc.data() } as { id: string; createdAt?: number } & Record<string, unknown>))
-            .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-        const stats = statsDoc.data() || { submittedCount: 0, approvedCount: 0, rejectedCount: 0 };
-        return NextResponse.json({ submissions, stats });
-    } catch (error) {
-        console.error('Failed to load contributor dashboard:', error);
-        return NextResponse.json({ error: 'Failed to load dashboard' }, { status: 500 });
-    }
+  const user = await getSupabaseUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  try {
+    const admin = createAdminSupabase();
+    const [submissions, profile] = await Promise.all([
+      admin.from('submissions').select('*').eq('contributor_user_id', user.id).order('created_at', { ascending: false }).limit(250),
+      admin.from('contributor_profiles').select('*').eq('user_id', user.id).maybeSingle(),
+    ]);
+    if (submissions.error) throw submissions.error;
+    if (profile.error) throw profile.error;
+    return NextResponse.json({
+      submissions: (submissions.data || []).map(viewSubmission),
+      stats: {
+        submittedCount: profile.data?.submitted_count || 0,
+        approvedCount: profile.data?.approved_count || 0,
+        rejectedCount: profile.data?.rejected_count || 0,
+      },
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    console.error('Contributor dashboard failed', error);
+    return NextResponse.json({ error: 'Failed to load dashboard' }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request) {
-    const rejected = rejectUntrustedMutation(request);
-    if (rejected) return rejected;
-    if (!hasFirebaseAdminConfig()) return NextResponse.json({ error: 'Firebase is not configured' }, { status: 503 });
-    const user = await getSessionUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    let isEmailVerified = Boolean(user.email_verified);
-    if (!isEmailVerified) {
-        try {
-            const liveUser = await getAdminAuth().getUser(user.uid);
-            isEmailVerified = Boolean(liveUser.emailVerified);
-        } catch {
-            isEmailVerified = false;
-        }
+  const rejected = rejectUntrustedMutation(request);
+  if (rejected) return rejected;
+  const user = await getSupabaseUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user.email_confirmed_at) return NextResponse.json({ error: 'Verify your email before submitting' }, { status: 403 });
+  try {
+    const body = await request.json();
+    const system = cleanText(body.system, 10), academicYear = cleanText(body.academicYear, 50);
+    const semester = cleanText(body.semester, 10), moduleName = cleanText(body.moduleName, 120);
+    const examYear = cleanText(body.examYear, 20), university = cleanText(body.university, 160);
+    const contributorName = cleanText(body.contributorName || user.user_metadata?.display_name || user.email?.split('@')[0], 60);
+    const driveId = extractGoogleDriveId(body.driveUrl);
+    if (!['LMD', 'ING'].includes(system) || !academicYear || !semester || !moduleName || !examYear || !university || !contributorName || !driveId) {
+      return NextResponse.json({ error: 'Please provide valid values and a Google Drive file link' }, { status: 400 });
     }
-    if (!isEmailVerified) return NextResponse.json({ error: 'Verify your email before submitting' }, { status: 403 });
-    try {
-        const body = await request.json();
-        const system = cleanText(body.system, 10);
-        const academicYear = cleanText(body.academicYear, 50);
-        const semester = cleanText(body.semester, 10);
-        const moduleName = cleanText(body.moduleName, 120);
-        const examYear = cleanText(body.examYear, 20);
-        const university = cleanText(body.university, 160);
-        const contributorName = cleanText(body.contributorName || user.name || user.email?.split('@')[0], 60);
-        const driveId = extractGoogleDriveId(body.driveUrl);
-
-        if (!['LMD', 'ING'].includes(system) || !academicYear || !semester || !moduleName ||
-            !examYear || !university || !contributorName || !driveId) {
-            return NextResponse.json({ error: 'Please provide valid values and a Google Drive file link' }, { status: 400 });
-        }
-
-        const db = getAdminDb();
-        const now = Date.now();
-        const submissionRef = db.collection('submissions').doc(driveId);
-        const statsRef = db.collection('contributorStats').doc(user.uid);
-        const audit = buildAuditRecord({ actor: user, action: 'submission.create', targetType: 'submission', targetId: submissionRef.id, metadata: { system, academicYear, semester, moduleName }, request });
-        await db.runTransaction(async (transaction) => {
-            const [existingSubmission, statsDoc] = await Promise.all([
-                transaction.get(submissionRef),
-                transaction.get(statsRef),
-            ]);
-            if (existingSubmission.exists) throw new Error('DUPLICATE_DRIVE_FILE');
-            const lastSubmittedAt = Number(statsDoc.data()?.lastSubmittedAt || 0);
-            if (now - lastSubmittedAt < 30_000) throw new Error('RATE_LIMITED');
-
-            transaction.create(submissionRef, {
-                contributorUid: user.uid, contributorName, contributorEmail: user.email || '',
-                system, academicYear, semester, moduleName, examYear, university, driveId,
-                driveUrl: publicDriveUrl(driveId), status: 'pending', createdAt: now, updatedAt: now,
-            });
-            transaction.set(statsRef, {
-                uid: user.uid,
-                displayName: contributorName,
-                submittedCount: FieldValue.increment(1),
-                approvedCount: FieldValue.increment(0),
-                rejectedCount: FieldValue.increment(0),
-                lastSubmittedAt: now,
-                updatedAt: now,
-            }, { merge: true });
-            transaction.create(db.collection('auditLogs').doc(audit.id), audit);
-        });
-        return NextResponse.json({ success: true, id: submissionRef.id }, { status: 201 });
-    } catch (error) {
-        if (error instanceof Error && error.message === 'DUPLICATE_DRIVE_FILE') return NextResponse.json({ error: 'This Drive file was already submitted' }, { status: 409 });
-        if (error instanceof Error && error.message === 'RATE_LIMITED') return NextResponse.json({ error: 'Please wait 30 seconds before sending another file' }, { status: 429 });
-        console.error('Failed to create submission:', error);
-        return NextResponse.json({ error: 'Failed to send submission' }, { status: 500 });
-    }
+    const admin = createAdminSupabase();
+    const { data: module, error: findError } = await admin.from('archive_modules').select('id')
+      .eq('system', system).eq('academic_year', academicYear).eq('semester', semester).eq('name', moduleName).maybeSingle();
+    if (findError) throw findError;
+    if (!module) return NextResponse.json({ error: 'The selected module no longer exists' }, { status: 404 });
+    const { data: id, error } = await admin.rpc('submit_contribution', {
+      p_user_id: user.id, p_email: user.email || '', p_name: contributorName,
+      p_module_id: module.id, p_exam_year: examYear, p_university: university, p_drive_id: driveId,
+    });
+    if (error?.message?.includes('RATE_LIMITED')) return NextResponse.json({ error: 'Please wait 30 seconds before sending another file' }, { status: 429 });
+    if (error?.code === '23505') return NextResponse.json({ error: 'This Drive file was already submitted' }, { status: 409 });
+    if (error) throw error;
+    return NextResponse.json({ success: true, id }, { status: 201 });
+  } catch (error) {
+    console.error('Submission creation failed', error);
+    return NextResponse.json({ error: 'Failed to send submission' }, { status: 500 });
+  }
 }

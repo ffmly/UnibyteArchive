@@ -1,4 +1,4 @@
-import { getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
+import { getSupabaseArchiveData } from '@/lib/supabase/archive';
 
 export type Exam = {
     year: string;
@@ -16,12 +16,10 @@ export type ModuleInfo = {
 };
 
 export const getData = async (): Promise<ModuleInfo[]> => {
-    if (!hasFirebaseAdminConfig()) return [];
     try {
-        const snapshot = await getAdminDb().collection('exams').orderBy('createdAt', 'asc').get();
-        return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ModuleInfo));
+        return await getSupabaseArchiveData();
     } catch (e) {
-        console.error('Error reading exams data from Firestore:', e);
+        console.error('Error reading exams data from Supabase:', e);
         return [];
     }
 };

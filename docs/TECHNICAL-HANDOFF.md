@@ -1,61 +1,61 @@
-# Unibyte Archive — technical handoff
+# Unibyte Archive - technical handoff
 
-## Purpose and architecture
+## Architecture and release state
 
-Unibyte Archive publishes past university exams. Visitors browse LMD/ING → year → semester → module. Contributors register with Firebase Authentication, verify email, and submit Google Drive links. Staff review requests. Approved items enter Firestore `exams`; contributor statistics feed the leaderboard and XP. The application is Next.js App Router on Vercel with Firebase Auth and Firestore through the Admin SDK on the server. Firebase Storage is not used.
+The application is Next.js 16 App Router on Vercel. The feature branch uses Supabase Auth and Postgres; the current production deployment still uses Firebase until the cutover commit is deployed. Google Drive stores exam files. Supabase Storage is not used. Public visitors browse LMD/ING, year, semester, module and exam links. Contributors create accounts, confirm email and submit Drive links. Staff reviews submissions; approval adds an archive exam and XP, rejection stores a reason. Owner manages staff, plans and audit history.
+
+The new Supabase Auth accounts are separate from Firebase accounts. No Firebase password or UID is reused as a Supabase credential. Firebase archive records were copied with legacy identifiers for reconciliation. Firebase remains a rollback source until production verification finishes.
 
 ## Source map
 
-| Area | Location | Data |
+| Area | Source | Data |
 | --- | --- | --- |
-| Public archive | `src/app/[system]/**`, `src/lib/data.ts` | `exams` |
-| Contributor portal | `src/app/contribute`, `src/app/api/submissions` | `submissions`, `contributorStats` |
-| Staff portal | `src/app/admin`, `src/app/api/admin/**`, `src/app/api/exams`, `src/app/api/modules` | reviews, modules, analytics |
-| Owner portal | `src/app/owner`, `src/app/api/owner/**` | staff, plans, audit and aggregate data |
-| Auth and access | `src/lib/auth.ts`, `src/app/api/auth`, `src/app/api/session` | Firebase Auth, signed session cookie |
-| Security logs | `src/lib/audit-log.ts` | `auditLogs` |
+| Public archive | `src/app/[system]/**`, `src/lib/supabase/archive.ts` | `archive_modules`, `archive_exams` |
+| Contributor portal | `src/app/contribute`, `src/app/api/submissions` | `submissions`, `contributor_profiles` |
+| Staff portal | `src/app/admin`, `src/app/api/admin/**` | reviews, leaderboard administration |
+| Owner portal | `src/app/owner`, `src/app/api/owner/**` | `staff_accounts`, `owner_plans`, `audit_events` |
+| Auth/session | `src/lib/supabase/**`, `src/proxy.ts`, `src/app/auth/**` | Supabase Auth cookies |
+| Migrations | `supabase/migrations/**`, `scripts/apply-supabase-migrations.mjs` | Postgres schema and RPCs |
+| Legacy transfer | `scripts/migrate-firebase-to-supabase.mjs` | Read-only Firebase source |
 
-## Access model
+## Permissions and data integrity
 
-`FIREBASE_OWNER_UIDS` is the root owner allowlist, configured in Vercel Production. It takes precedence over `FIREBASE_ADMIN_UIDS`. Owner access cannot be assigned from the UI. The prior admin UID `RoDOhDi2kpNncBvjGMlxH8ZaMmC3` is configured locally and in Vercel Production as the intended owner. `FIREBASE_ADMIN_UIDS` remains a bootstrap admin allowlist; remove UID duplication there after owner production access is verified. Staff created by the owner live in Firestore `staff/{uid}` with role and active flag. `admin` manages archive and reviews, `reviewer` approves/rejects only, `operations` reads analytics. Disabled staff fail server checks; role changes revoke Firebase refresh tokens. Owner routes check the UID allowlist and Firebase account status on every request.
+`SUPABASE_OWNER_USER_IDS` is the root owner UUID allowlist, stored only in server configuration. The owner must have a confirmed Supabase email. Staff roles live in `staff_accounts` with an `active` flag. Every protected route checks Supabase `getUser()` and the role on each request. UI visibility is not an authorization boundary.
 
-All browser Firestore reads/writes are denied by `firestore.rules`; server Admin SDK bypasses those rules and must enforce access. Cookies are HTTP-only, Secure in production, SameSite=Lax, and use a `__Host-` name. Mutations check Origin/Fetch Metadata. UI hiding is never the sole permission control. Dashboard-created staff must verify email. Legacy environment-managed owner/admin UIDs retain access without email verification for continuity; the existing owner account currently reports `emailVerified=false`, so verify its address through the normal Firebase flow before launch.
+| Role | Capabilities |
+| --- | --- |
+| Owner | All staff, archive, review, leaderboard and plan functions; audit overview; staff PDF |
+| Admin | Module/exam management, review, analytics and leaderboard |
+| Reviewer | List, approve and reject submissions |
+| Operations | Read analytics |
+| Contributor | View own submissions/stats and submit after email confirmation |
+| Anonymous | Read public archive and leaderboard |
 
-## Collections and ownership
+All application tables have RLS enabled. Browser `anon` and `authenticated` roles have no table access except `healthcheck` read. The Next.js server uses `SUPABASE_SECRET_KEY` only after checking identity and role. Mutation RPCs are granted only to `service_role`; they commit the data change and audit event in one Postgres transaction. Audit rows remain editable by project administrators, so external immutable export is required for forensic retention.
 
-| Collection | Documents | Writers |
-| --- | --- | --- |
-| `exams` | module metadata and embedded exam links | admin/owner, approved review transaction |
-| `submissions` | contributor proposals and review decision | contributor create, reviewer/admin/owner review |
-| `contributorStats` | counts and leaderboard | server actions only |
-| `analytics` | aggregate page views | public tracker server route |
-| `staff` | role, active state, login time | owner and staff login route |
-| `ownerPlans` | title, time, responsible UID, status | owner |
-| `auditLogs` | actor, action, target, outcome, time, IP hash | server only |
+`/api/owner/staff` creates or grants a named account and returns a one-time password setup link. The owner can download a three-page A4 PDF for the account from `/owner`. Page 1 is the cover, page 2 has account details and the temporary setup link when freshly created, and page 3 has role-specific guidance and rules. The PDF is generated on demand, never stored by the app, returned with `private, no-store`, and should be delivered privately. Older staff PDFs omit the expired setup link. No password is printed.
 
-Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. Staff management, owner plans, contributor submissions, review decisions/deletions, module and exam changes, and leaderboard resets commit their audit records in the same Firestore transaction or batch as the data change. Login/logout metadata is logged separately. Logs are not an immutable external ledger: a Firebase project administrator can edit Firestore. Export logs to a separate append-only sink and set retention/alerts before claiming forensic completeness.
+## Environment
 
-## Environment and deployment
+Production and Preview Vercel are configured with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, sensitive `SUPABASE_SECRET_KEY`, and `SUPABASE_OWNER_USER_IDS`. The local `.env.local` also holds DB migration credentials and the legacy Firebase credentials. Never expose `SUPABASE_SECRET_KEY`, the database password or service-role JWT in `NEXT_PUBLIC_*`, GitHub Actions, source or client logs. Production Firebase variables remain only for rollback; remove them after a stable cutover and backup.
 
-Copy `.env.example` into `.env.local` for development. Put Firebase Admin private key only in server environment and Vercel Secret, never `NEXT_PUBLIC_*`. Required server keys: `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_OWNER_UIDS`, `FIREBASE_ADMIN_UIDS`; `AUDIT_LOG_SALT` is strongly recommended. Public Firebase Auth keys and `NEXT_PUBLIC_APP_URL` are also documented in `.env.example`. Changing Vercel environment variables requires a new deployment. Protect the GitHub main branch and Vercel project settings. Rotate the previously shared service account key before launch and use least-privilege credentials if possible.
+Supabase Auth URL Configuration: Site URL `https://archive.unibyteclub.tech`; redirect URLs include `/auth/callback` and `/auth/reset-password`. This was configured on 2026-12-08 and verified by generating a link whose redirect host is the production domain. The new owner account exists but its email is **not confirmed**; owner access remains denied until the owner opens a fresh private verification link and sets a password. The Firebase owner email was also unverified, so do not bypass this gate.
 
-## Staff onboarding
+## Migration and verification
 
-Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and copies the one-time email-verification and password-setting links into a private channel for that person. The owner verifies recipient identity out of band. Links are shown once and are not stored in Firestore. If the site domain is not yet in Firebase Auth Authorized domains, links fall back to Firebase's default action page; staff then visits `/admin` manually. Staff signs in at `/admin`; owner can change role or disable access. For an existing Firebase Auth user, the grant action uses that user and generates a reset link. Never put action links in the shared technical document or Git.
+Schema migrations through `20261208130000_owner_operations.sql` were applied via the TLS-verified Session pooler. The runner records checksums in private `archive_internal.migrations`; it does not update Supabase CLI migration history. Do not run `supabase db push` until history is baselined. Data transfer copied 52 modules, 24 exams, one legacy contributor statistic, 17 legacy audit events and 39 page-view rows; there were no historical submissions or staff rows. Direct browser REST reads of application tables returned 401 while `healthcheck` returned 200.
 
-## Release checklist
+Local production build, TypeScript and ESLint passed. A local HTTP end-to-end run passed owner authorization, staff creation, three-page PDF generation, reviewer login, owner plan create/update, two contributor submissions, approval, rejection with visible reason, leaderboard update, staff disable and denial after disable. Headless Edge also completed both real Supabase magic-link and recovery-link redirects through the browser callback, confirmed email, set a password and signed in with it. Temporary accounts, submissions and plan were removed; audit events remain by design. `npm audit` reported zero vulnerabilities on 2026-12-08.
 
-1. Firebase Auth Email/Password signup and direct action-link generation for `archive.unibyteclub.tech` passed on 2026-12-08. Direct Firestore REST reads were denied with HTTP 403 both anonymously and with an owner Firebase ID token, matching the deny-all browser rules.
-2. Set owner UID and all server secrets in Vercel Production, then redeploy. Confirm `/owner` is inaccessible to contributor/admin UIDs and accessible to the intended owner.
-3. Repeat the live dummy-user flow on staging once Preview is configured. The production flow passed on 2026-12-08: signup, email verification, submission, approval, rejection with reason, contributor dashboards, public archive, leaderboard XP, staff onboarding/disable, and owner plan creation/update. Test records and users were removed afterward; audit events remain.
-4. Review `npm audit --omit=dev`, TypeScript, ESLint, production build, and production runtime logs. All four local checks passed on 2026-12-08; `npm audit --omit=dev --audit-level=moderate` reported zero vulnerabilities. Check production runtime logs after each release.
-5. Configure Firebase budget alerts, Vercel request/rate limits, backup/export policy, audit retention, incident contact, and a rollback deployment.
+The repeatable checks are `node scripts/e2e-supabase.mjs --apply`, `node scripts/e2e-auth-callback.mjs --apply`, and `node scripts/e2e-auth-callback.mjs --apply --recovery`. They create and remove temporary Supabase users, use the live database, and leave audit events. Run only against an intended test project or with an approved maintenance window.
 
-## Known launch blockers and limits
+## Before public cutover
 
-- Dependency audit initially returned 2 critical and 8 moderate advisories. The lockfile was updated to Next.js 16.5.0 and patched transitive dependencies; `npm audit --omit=dev` reported zero vulnerabilities on 2026-12-08. Re-run it for each release.
-- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in, authenticated owner overview, plan creation/update, staff onboarding, reviewer permissions and disabled-account revocation passed live tests on 2026-12-08. The user added the site domain to Firebase Auth Authorized domains; direct action-link generation then passed. Contributor signup, verification, submission, approval/rejection, dashboard, archive, leaderboard XP, and deletion also passed live tests with temporary data. Preview has not been configured.
-- Full Cloudflare security-audit-skill execution requires an OS-enforced offline sandbox and independent verifier agents; the current host has not demonstrated those controls. See the separate audit report.
-- Anonymous analytics writes can incur Firestore cost. Configure a Vercel Firewall rate rule or aggregate server-side before a high-traffic launch. The Vercel connector could not read this project's firewall settings and the CLI was not installed during this review; reconnect with firewall access to configure it.
-- Audit retention, external export and alerting still need operational setup. The source commits the main data changes and audit events together, but the Firebase project administrators can edit both.
-- Existing Google Drive links are syntactically checked; availability, ownership, safe content, and public sharing still require reviewer verification.
+1. Deploy a Preview from the migration branch. Repeat signup, submission, staff PDF, review and all role denials in the browser, including mobile layout. The local test used admin-created test accounts and did not test real email delivery.
+2. Confirm owner email using a newly generated link after the new code is live. Never rely on the old link if it has expired. Verify `/owner` access and PDF generation in Production.
+3. Back up the Supabase database and verify the 52/24 archive records and Drive links on Preview. Keep Firebase data available for rollback.
+4. Configure Supabase Auth SMTP for reliable public signup mail, DB backup/restore, budget alerts, audit export and incident contacts. A public analytics endpoint can be spammed; add a Vercel rate rule before high traffic.
+5. Rotate the database password, secret key and legacy service-role JWT shared during setup, update Vercel and local env, then redeploy. Preserve the publishable key as public.
+6. Run Supabase security/performance advisors from a dashboard account with access. The connected integration lacked access to this project, so the advisor output was not available here.
+
+The GitHub Actions keepalive reads one `healthcheck` row every eight hours using only the public publishable key. The manual run passed. This can reduce Free-plan inactivity pauses, but it does not guarantee uptime; a paid plan is the production reliability option.

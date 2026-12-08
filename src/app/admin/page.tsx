@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Breadcrumbs from "@/components/Breadcrumbs";
-import { signInWithEmailAndPassword, signOut } from "@firebase/auth";
-import { getFirebaseClientAuth } from "@/lib/firebase-client";
+import { createBrowserSupabase } from '@/lib/supabase/browser';
 import Link from 'next/link';
 
 type Tab = 'overview' | 'submissions' | 'explorer' | 'subjects' | 'exams' | 'leaderboard';
@@ -148,12 +147,10 @@ export default function AdminDashboard() {
         setLoginError('');
         setIsSubmitting(true);
         try {
-            const credential = await signInWithEmailAndPassword(getFirebaseClientAuth(), loginForm.email, loginForm.password);
-            const idToken = await credential.user.getIdToken(true);
+            const { error } = await createBrowserSupabase().auth.signInWithPassword({ email: loginForm.email, password: loginForm.password });
+            if (error) throw error;
             const res = await fetch('/api/auth', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idToken })
             });
             if (res.ok) {
                 const data = await res.json();
@@ -164,9 +161,10 @@ export default function AdminDashboard() {
             } else {
                 const data = await res.json();
                 setLoginError(data.error || 'Invalid credentials');
+                await createBrowserSupabase().auth.signOut();
             }
         } catch (error) {
-            setLoginError(error instanceof Error ? error.message.replace('Firebase: ', '') : 'Network Error');
+            setLoginError(error instanceof Error ? error.message : 'Network Error');
         } finally {
             setIsSubmitting(false);
         }
@@ -174,7 +172,7 @@ export default function AdminDashboard() {
 
     const handleLogout = async () => {
         await fetch('/api/auth', { method: 'DELETE' });
-        try { await signOut(getFirebaseClientAuth()); } catch { /* Session is already cleared. */ }
+        await createBrowserSupabase().auth.signOut();
         setIsAuthenticated(false);
         setIsOwner(false);
         setStaffRole('');

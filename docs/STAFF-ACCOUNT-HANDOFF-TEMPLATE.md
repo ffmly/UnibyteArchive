@@ -1,4 +1,4 @@
-# Private staff account handoff — copy once per person
+# Private staff account handoff - copy once per person
 
 This is a template. Do not commit a filled copy to Git or send it in a group chat.
 
@@ -12,9 +12,9 @@ This is a template. Do not commit a filled copy to Git or send it in a group cha
 
 **Owner dashboard record UID:** [from owner dashboard, for support only]
 
-**One-time email verification link:** [send privately, remove after use]
+**Three-page PDF from owner dashboard:** [download after account creation; deliver privately]
 
-**One-time password setup link:** [send privately, remove after use]
+**One-time password setup link:** [included in the fresh PDF; expires, generate a new link if needed]
 
 **Issued by / date:** [owner and date]
 
@@ -22,4 +22,4 @@ This is a template. Do not commit a filled copy to Git or send it in a group cha
 
 **MFA / recovery check:** [completed / pending, where supported by selected auth flow]
 
-Your steps: open verification link, set a unique password through the reset link, then sign in at `/admin`. Do not share your account. Report suspicious activity to the owner. Admins manage archive; reviewers only process submissions; operations monitors analytics. If access is wrong, ask the owner to change the role in `/owner`.
+Your steps: use the private PDF to set a unique password through its temporary link, then sign in at `/admin`. Do not share the PDF, link, password or session. Report suspicious activity to the owner. Admins manage the archive, reviewers process submissions, and operations monitors analytics. If access is wrong, ask the owner to change the role in `/owner`.
