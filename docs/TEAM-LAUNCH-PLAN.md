@@ -15,7 +15,7 @@ A community archive of university exam subjects. Students browse freely. Verifie
 | Contributor | Submit subjects, see outcomes and XP | `/contribute` |
 | Visitor | Browse and use the archive | `/` |
 
-The owner creates staff access and sends one-time onboarding links privately. Each person uses their own account; shared passwords are prohibited. After handoff, test that their menu and API access match the role.
+The owner creates staff access, downloads the three-page account PDF and sends it privately to the named person. The freshly generated PDF includes a temporary password setup link; a later download omits it. Each person uses their own account; shared passwords are prohibited. After handoff, test that their menu and API access match the role.
 
 ## First four weeks
 
