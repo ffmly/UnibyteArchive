@@ -1,0 +1,30 @@
+# Firebase → Supabase migration
+
+## Current state (2026-12-08)
+
+The production website still uses Firebase. Supabase code, schema and the keepalive workflow are staged locally; do not switch Vercel environment variables or remove Firebase yet. The migration dry run found 52 modules, 24 embedded exams, no submissions or staff, one legacy contributor statistics row, 17 audit events and 39 analytics rows. The Firebase source is read-only during migration.
+
+The team chose **new Supabase Auth accounts**. Firebase passwords and UIDs will not become Supabase login credentials. Historical contributor and audit records keep their Firebase UIDs in `legacy_*` fields. New contributor scores start with their new Supabase accounts; historical stats remain archived separately. Existing staff and owner must create new Supabase accounts and receive roles after identity verification.
+
+## Target configuration
+
+1. Identify the dedicated Unibyte Supabase project. Do not reuse another project by name alone.
+2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and server-only `SUPABASE_SECRET_KEY` locally and in the target Vercel environment. Add the new owner's Supabase Auth UUID to `SUPABASE_OWNER_USER_IDS` after that account exists. Never prefix the secret key with `NEXT_PUBLIC_`.
+3. Apply the SQL migration in `supabase/migrations/` to the selected project, then run Supabase security and performance advisors. Every exposed application table has RLS enabled and no browser policies. `healthcheck` is the only public SELECT policy.
+4. Run `node scripts/migrate-firebase-to-supabase.mjs` first. After reviewing the counts, run it with `--apply` against the selected project. It upserts by legacy IDs so a retry is safe; verify row counts and spot-check several archive links before cutover.
+5. Replace Firebase Auth, session routes and Firestore calls with Supabase Auth and server-only database calls. Use verified `getClaims()`/`getUser()` server-side, never a cookie or user-editable metadata for authorization. Preserve owner/admin/reviewer/operations boundaries and all audit events.
+6. Test signup, email verification, submission, approval/rejection, leaderboard XP, staff onboarding/disable, owner plans, and archive routes in Preview. Switch Vercel Production only after a complete pass and a backup. Retain Firebase data as a rollback source until reconciliation is complete.
+
+## Keepalive workflow
+
+`.github/workflows/supabase-keepalive.yml` performs one read of the RLS-protected `healthcheck` row every day and can be run manually. Set GitHub repository variable `SUPABASE_URL` and repository secret `SUPABASE_PUBLISHABLE_KEY`, then run it with `workflow_dispatch` once and confirm success. It never uses the secret/service role key. This job only starts working after the schema is deployed and the GitHub settings exist.
+
+Supabase says Free projects may pause after a week of low activity, and a few daily database requests usually help but **do not guarantee** continued service. A paid plan avoids inactivity pausing for a production service. See [Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing).
+
+## Open decisions and checks
+
+- Supabase project ID and keys are still needed before any database write.
+- Decide whether the old Firebase owner email will be reused for the new Supabase owner. The UID changes either way.
+- Configure Supabase Auth site URL, redirect allowlist, email confirmation and production email delivery before inviting users.
+- Set project backups, budget alerts and audit export/retention. Keep the Supabase secret key out of GitHub Actions.
+- Do not push this incomplete migration to `main` while Vercel auto-deploys the Firebase production site.
