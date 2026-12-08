@@ -8,7 +8,7 @@ The team chose **new Supabase Auth accounts**. Firebase passwords and UIDs will 
 
 ## Target configuration
 
-1. Identify the dedicated Unibyte Supabase project. Do not reuse another project by name alone.
+1. The selected project is `ohjqnodpjldysngggdox` (`https://ohjqnodpjldysngggdox.supabase.co`). Its Auth and server secret endpoints responded successfully. The connected Supabase dashboard integration does not have permission to this project, so schema changes require the project's Session pooler connection string or dashboard access.
 2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and server-only `SUPABASE_SECRET_KEY` locally and in the target Vercel environment. Add the new owner's Supabase Auth UUID to `SUPABASE_OWNER_USER_IDS` after that account exists. Never prefix the secret key with `NEXT_PUBLIC_`.
 3. Apply the SQL migration in `supabase/migrations/` to the selected project, then run Supabase security and performance advisors. Every exposed application table has RLS enabled and no browser policies. `healthcheck` is the only public SELECT policy.
 4. Run `node scripts/migrate-firebase-to-supabase.mjs` first. After reviewing the counts, run it with `--apply` against the selected project. It upserts by legacy IDs so a retry is safe; verify row counts and spot-check several archive links before cutover.
@@ -23,8 +23,8 @@ Supabase says Free projects may pause after a week of low activity, and a few da
 
 ## Open decisions and checks
 
-- Supabase project ID and keys are still needed before any database write.
-- Decide whether the old Firebase owner email will be reused for the new Supabase owner. The UID changes either way.
+- The user supplied the project URL, publishable, legacy anon, service-role and secret keys, and database password. All are in ignored `.env.local`; only the URL and publishable key are configured for the GitHub Actions keepalive. The Session pooler host is still needed for SQL migrations from this IPv4-only machine.
+- The new Supabase owner will use the current Firebase owner's email. The UID changes, and the new account still needs email confirmation and the `SUPABASE_OWNER_USER_IDS` setting.
 - Configure Supabase Auth site URL, redirect allowlist, email confirmation and production email delivery before inviting users.
 - Set project backups, budget alerts and audit export/retention. Keep the Supabase secret key out of GitHub Actions.
 - Do not push this incomplete migration to `main` while Vercel auto-deploys the Firebase production site.
