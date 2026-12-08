@@ -9,7 +9,7 @@ Next.js archive for LMD and engineering exams. Students browse past exams, creat
 - Google Drive links for exam files (no Supabase Storage)
 - GitHub Actions healthcheck every eight hours
 
-The migration branch uses Supabase. Production stays on the prior Firebase deployment until the cutover is approved and the release checks pass. Historical Firebase records were transferred; new Auth accounts start in Supabase.
+Production uses Supabase since the 2026-12-08 release. Historical Firebase records were transferred; new Auth accounts start in Supabase. Firebase remains a temporary rollback source.
 
 ## Local setup
 
@@ -33,6 +33,6 @@ The repeatable HTTP and browser E2E scripts are described in [the technical hand
 ## Project documents
 
 - [Technical handoff](docs/TECHNICAL-HANDOFF.md)
-- [Migration status and cutover steps](docs/SUPABASE-MIGRATION.md)
+- [Migration and release status](docs/SUPABASE-MIGRATION.md)
 - [Team launch plan](docs/TEAM-LAUNCH-PLAN.md)
 - [Private staff handoff template](docs/STAFF-ACCOUNT-HANDOFF-TEMPLATE.md)
