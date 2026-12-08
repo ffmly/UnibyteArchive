@@ -5,6 +5,9 @@ export default function Footer() {
                 <p className="text-sm text-gray-500 text-center">
                     Built by Unibyte.
                 </p>
+                <a href="mailto:unibyte@lagh-univ.dz" className="mt-1 text-sm text-primary-700 hover:underline">
+                    Contact the club: unibyte@lagh-univ.dz
+                </a>
             </div>
         </footer>
     );

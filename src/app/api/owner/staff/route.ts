@@ -1,52 +1,58 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
-import { isBootstrapAdminUid, isOwnerUid, requireOwner, STAFF_ROLES } from '@/lib/auth';
-import { buildAuditRecord } from '@/lib/audit-log';
+import { requireSupabaseOwner } from '@/lib/supabase/access';
+import { createAdminSupabase } from '@/lib/supabase/admin';
 import { rejectUntrustedMutation } from '@/lib/request-security';
 import { cleanText } from '@/lib/submissions';
+
+const roles = ['admin', 'reviewer', 'operations'];
+const ownerIds = () => (process.env.SUPABASE_OWNER_USER_IDS || '').split(',').map((id) => id.trim());
+
+async function findUserByEmail(email: string) {
+  const admin = createAdminSupabase();
+  for (let page = 1; page <= 100; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    const user = data.users.find((item) => item.email?.toLowerCase() === email);
+    if (user) return user;
+    if (data.users.length < 1000) return null;
+  }
+  throw new Error('User search limit reached');
+}
 
 export async function POST(request: Request) {
   const rejected = rejectUntrustedMutation(request);
   if (rejected) return rejected;
-  const owner = await requireOwner();
+  const owner = await requireSupabaseOwner();
   if (!owner) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   try {
     const body = await request.json();
     const email = cleanText(body.email, 254).toLowerCase();
     const name = cleanText(body.name, 100);
     const role = cleanText(body.role, 20);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || !STAFF_ROLES.includes(role as typeof STAFF_ROLES[number])) return NextResponse.json({ error: 'Valid name, email and role required' }, { status: 400 });
-    let user;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || !roles.includes(role)) {
+      return NextResponse.json({ error: 'Valid name, email and role required' }, { status: 400 });
+    }
+    const admin = createAdminSupabase();
+    let user = await findUserByEmail(email);
     let created = false;
-    try { user = await getAdminAuth().getUserByEmail(email); }
-    catch (error) {
-      if ((error as { code?: string }).code !== 'auth/user-not-found') throw error;
-      user = await getAdminAuth().createUser({ email, displayName: name, password: randomBytes(48).toString('base64url'), emailVerified: false });
+    if (!user) {
+      const result = await admin.auth.admin.createUser({ email, password: randomBytes(48).toString('base64url'),
+        email_confirm: true, user_metadata: { display_name: name } });
+      if (result.error || !result.data.user) throw result.error || new Error('User creation failed');
+      user = result.data.user;
       created = true;
     }
-    if (isOwnerUid(user.uid) || isBootstrapAdminUid(user.uid)) return NextResponse.json({ error: 'Environment-managed account' }, { status: 409 });
-    const settings = { url: new URL('/admin', process.env.NEXT_PUBLIC_APP_URL || request.url).toString(), handleCodeInApp: false };
-    let passwordResetLink: string;
-    let verificationLink: string | null;
-    try {
-      passwordResetLink = await getAdminAuth().generatePasswordResetLink(email, settings);
-      verificationLink = user.emailVerified ? null : await getAdminAuth().generateEmailVerificationLink(email, settings);
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'auth/unauthorized-continue-uri') throw error;
-      passwordResetLink = await getAdminAuth().generatePasswordResetLink(email);
-      verificationLink = user.emailVerified ? null : await getAdminAuth().generateEmailVerificationLink(email);
-    }
-    const now = Date.now();
-    const db = getAdminDb();
-    const staffRef = db.collection('staff').doc(user.uid);
-    const audit = buildAuditRecord({ actor: owner, action: created ? 'staff.create' : 'staff.grant', targetType: 'staff', targetId: user.uid, metadata: { role, email }, request });
-    await db.runTransaction(async (transaction) => {
-      const existing = await transaction.get(staffRef);
-      transaction.set(staffRef, { email, name, role, active: true, createdBy: existing.data()?.createdBy || owner.uid, createdAt: existing.data()?.createdAt || now, updatedAt: now }, { merge: true });
-      transaction.create(db.collection('auditLogs').doc(audit.id), audit);
-    });
-    return NextResponse.json({ uid: user.uid, created, passwordResetLink, verificationLink }, { headers: { 'Cache-Control': 'no-store' } });
+    if (ownerIds().includes(user.id)) return NextResponse.json({ error: 'Protected owner account' }, { status: 409 });
+    const { error } = await admin.rpc('upsert_staff_account', { p_actor_id: owner.user.id,
+      p_actor_email: owner.user.email || '', p_user_id: user.id, p_email: email, p_name: name,
+      p_role: role, p_active: true, p_created: created });
+    if (error) throw error;
+    const redirectTo = new URL('/auth/callback?next=/auth/reset-password', process.env.NEXT_PUBLIC_APP_URL || request.url).toString();
+    const link = await admin.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo } });
+    if (link.error || !link.data.properties?.action_link) throw link.error || new Error('Onboarding link failed');
+    return NextResponse.json({ uid: user.id, created, passwordResetLink: link.data.properties.action_link,
+      verificationLink: null }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Staff creation failed', error);
     return NextResponse.json({ error: 'Could not create staff account' }, { status: 500 });
@@ -56,28 +62,23 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const rejected = rejectUntrustedMutation(request);
   if (rejected) return rejected;
-  const owner = await requireOwner();
+  const owner = await requireSupabaseOwner();
   if (!owner) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   try {
     const body = await request.json();
-    const uid = cleanText(body.uid, 128);
-    const role = cleanText(body.role, 20);
-    const active = body.active;
-    if (!uid || uid === owner.uid || isOwnerUid(uid) || isBootstrapAdminUid(uid)) return NextResponse.json({ error: 'Protected account' }, { status: 403 });
-    if (!STAFF_ROLES.includes(role as typeof STAFF_ROLES[number]) || typeof active !== 'boolean') return NextResponse.json({ error: 'Invalid role or state' }, { status: 400 });
-    const ref = getAdminDb().collection('staff').doc(uid);
-    if (!(await ref.get()).exists) return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
-    await getAdminAuth().revokeRefreshTokens(uid);
-    const db = getAdminDb();
-    const audit = buildAuditRecord({ actor: owner, action: active ? 'staff.update' : 'staff.disable', targetType: 'staff', targetId: uid, metadata: { role, active }, request });
-    await db.runTransaction(async (transaction) => {
-      if (!(await transaction.get(ref)).exists) throw new Error('STAFF_NOT_FOUND');
-      transaction.update(ref, { role, active, updatedAt: Date.now(), updatedBy: owner.uid });
-      transaction.create(db.collection('auditLogs').doc(audit.id), audit);
-    });
+    const uid = cleanText(body.uid, 100), role = cleanText(body.role, 20);
+    if (!/^[0-9a-f-]{36}$/i.test(uid) || uid === owner.user.id || ownerIds().includes(uid)) {
+      return NextResponse.json({ error: 'Protected account' }, { status: 403 });
+    }
+    if (!roles.includes(role) || typeof body.active !== 'boolean') {
+      return NextResponse.json({ error: 'Invalid role or state' }, { status: 400 });
+    }
+    const { error } = await createAdminSupabase().rpc('change_staff_account', { p_actor_id: owner.user.id,
+      p_actor_email: owner.user.email || '', p_user_id: uid, p_role: role, p_active: body.active });
+    if (error?.message?.includes('STAFF_NOT_FOUND')) return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
+    if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error) {
-    if (error instanceof Error && error.message === 'STAFF_NOT_FOUND') return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
     console.error('Staff update failed', error);
     return NextResponse.json({ error: 'Could not update staff' }, { status: 500 });
   }

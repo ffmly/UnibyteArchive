@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Breadcrumbs from "@/components/Breadcrumbs";
-import { signInWithEmailAndPassword, signOut } from "@firebase/auth";
-import { getFirebaseClientAuth } from "@/lib/firebase-client";
+import { createBrowserSupabase } from '@/lib/supabase/browser';
 import Link from 'next/link';
 
 type Tab = 'overview' | 'submissions' | 'explorer' | 'subjects' | 'exams' | 'leaderboard';
@@ -148,12 +147,10 @@ export default function AdminDashboard() {
         setLoginError('');
         setIsSubmitting(true);
         try {
-            const credential = await signInWithEmailAndPassword(getFirebaseClientAuth(), loginForm.email, loginForm.password);
-            const idToken = await credential.user.getIdToken(true);
+            const { error } = await createBrowserSupabase().auth.signInWithPassword({ email: loginForm.email, password: loginForm.password });
+            if (error) throw error;
             const res = await fetch('/api/auth', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idToken })
             });
             if (res.ok) {
                 const data = await res.json();
@@ -164,9 +161,10 @@ export default function AdminDashboard() {
             } else {
                 const data = await res.json();
                 setLoginError(data.error || 'Invalid credentials');
+                await createBrowserSupabase().auth.signOut();
             }
         } catch (error) {
-            setLoginError(error instanceof Error ? error.message.replace('Firebase: ', '') : 'Network Error');
+            setLoginError(error instanceof Error ? error.message : 'Network Error');
         } finally {
             setIsSubmitting(false);
         }
@@ -174,7 +172,7 @@ export default function AdminDashboard() {
 
     const handleLogout = async () => {
         await fetch('/api/auth', { method: 'DELETE' });
-        try { await signOut(getFirebaseClientAuth()); } catch { /* Session is already cleared. */ }
+        await createBrowserSupabase().auth.signOut();
         setIsAuthenticated(false);
         setIsOwner(false);
         setStaffRole('');
@@ -436,12 +434,12 @@ export default function AdminDashboard() {
 
                         <form onSubmit={handleLogin} className="space-y-4">
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Admin email</label>
-                                <input type="email" autoComplete="email" required value={loginForm.email} onChange={e => setLoginForm({ ...loginForm, email: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
+                                <label htmlFor="admin-email" className="block text-sm font-medium text-gray-700 mb-1">Admin email</label>
+                                <input id="admin-email" type="email" autoComplete="email" required value={loginForm.email} onChange={e => setLoginForm({ ...loginForm, email: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-                                <input type="password" autoComplete="current-password" required value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
+                                <label htmlFor="admin-password" className="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                                <input id="admin-password" type="password" autoComplete="current-password" required value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} className="w-full border-gray-300 border p-3 rounded-lg focus:ring-primary-500 focus:border-primary-500 outline-none transition-all" />
                             </div>
                             <button type="submit" disabled={isSubmitting} className="w-full bg-primary hover:bg-primary-hover text-white py-3 rounded-xl font-semibold shadow-md transition-all mt-6 disabled:opacity-50">
                                 {isSubmitting ? 'Authenticating...' : 'Sign In'}
