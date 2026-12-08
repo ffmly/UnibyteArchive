@@ -152,9 +152,9 @@ export default function ContributePage() {
     async function handleResendVerification() {
         setBusy(true); setMessage(null);
         try {
-            const { data: { user } } = await createBrowserSupabase().auth.getUser();
-            if (user?.email) {
-                const { error } = await createBrowserSupabase().auth.resend({ type: 'signup', email: user.email,
+            const email = user?.email || authForm.email.trim();
+            if (email) {
+                const { error } = await createBrowserSupabase().auth.resend({ type: 'signup', email,
                     options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/contribute` } });
                 if (error) throw error;
                 setMessage({ type: 'success', text: 'Verification email resent! Please check your inbox and spam folder.' });
@@ -217,6 +217,7 @@ export default function ContributePage() {
                     <button disabled={busy} className="w-full bg-primary text-white rounded-xl p-3 font-bold disabled:opacity-50">{busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create contributor account'}</button>
                 </form>
                 <button onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setMessage(null); }} className="w-full text-primary-600 text-sm font-semibold mt-5">{authMode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in'}</button>
+                <button onClick={handleResendVerification} disabled={busy || !authForm.email} className="w-full text-gray-500 text-sm mt-3 disabled:opacity-50">Resend verification email</button>
                 {authMode === 'login' && <button onClick={handlePasswordReset} className="w-full text-gray-500 text-sm mt-3">Forgot password?</button>}
             </div>
         </div>
