@@ -41,7 +41,7 @@ Copy `.env.example` into `.env.local` for development. Put Firebase Admin privat
 
 ## Staff onboarding
 
-Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and copies the one-time email-verification and password-setting links into a private channel for that person. The owner verifies recipient identity out of band. Links are shown once and are not stored in Firestore. Staff signs in at `/admin`; owner can change role or disable access. For an existing Firebase Auth user, the grant action uses that user and generates a reset link. Never put action links in the shared technical document or Git.
+Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and copies the one-time email-verification and password-setting links into a private channel for that person. The owner verifies recipient identity out of band. Links are shown once and are not stored in Firestore. If the site domain is not yet in Firebase Auth Authorized domains, links fall back to Firebase's default action page; staff then visits `/admin` manually. Staff signs in at `/admin`; owner can change role or disable access. For an existing Firebase Auth user, the grant action uses that user and generates a reset link. Never put action links in the shared technical document or Git.
 
 ## Release checklist
 
@@ -54,7 +54,7 @@ Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and c
 ## Known launch blockers and limits
 
 - Dependency audit initially returned 2 critical and 8 moderate advisories. The lockfile was updated to Next.js 16.5.0 and patched transitive dependencies; `npm audit --omit=dev` now reports zero vulnerabilities on 2026-12-06. Re-run it for each release.
-- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in and authenticated owner overview have been checked. Staff onboarding and its role boundaries still need end-to-end verification. Preview has not been configured.
+- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in and authenticated owner overview have been checked. An initial staff onboarding test found that `archive.unibyteclub.tech` is not allowlisted as a Firebase Auth action domain; the fallback above addresses link generation, but end-to-end verification remains. Preview has not been configured.
 - Full Cloudflare security-audit-skill execution requires an OS-enforced offline sandbox and independent verifier agents; the current host has not demonstrated those controls. See the separate audit report.
 - Anonymous analytics writes can incur Firestore cost. Apply platform rate limiting or aggregate server-side before a high-traffic launch.
 - Archive/module/leaderboard mutations outside the review path need transactional audit or outbox semantics before calling the log complete.

@@ -27,8 +27,16 @@ export async function POST(request: Request) {
     }
     if (isOwnerUid(user.uid) || isBootstrapAdminUid(user.uid)) return NextResponse.json({ error: 'Environment-managed account' }, { status: 409 });
     const settings = { url: new URL('/admin', process.env.NEXT_PUBLIC_APP_URL || request.url).toString(), handleCodeInApp: false };
-    const passwordResetLink = await getAdminAuth().generatePasswordResetLink(email, settings);
-    const verificationLink = user.emailVerified ? null : await getAdminAuth().generateEmailVerificationLink(email, settings);
+    let passwordResetLink: string;
+    let verificationLink: string | null;
+    try {
+      passwordResetLink = await getAdminAuth().generatePasswordResetLink(email, settings);
+      verificationLink = user.emailVerified ? null : await getAdminAuth().generateEmailVerificationLink(email, settings);
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'auth/unauthorized-continue-uri') throw error;
+      passwordResetLink = await getAdminAuth().generatePasswordResetLink(email);
+      verificationLink = user.emailVerified ? null : await getAdminAuth().generateEmailVerificationLink(email);
+    }
     const now = Date.now();
     const db = getAdminDb();
     const staffRef = db.collection('staff').doc(user.uid);

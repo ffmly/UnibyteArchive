@@ -3,7 +3,7 @@ import { getSessionUser } from '@/lib/auth';
 import { FieldValue, getAdminAuth, getAdminDb, hasFirebaseAdminConfig } from '@/lib/firebase-admin';
 import { cleanText, extractGoogleDriveId, publicDriveUrl } from '@/lib/submissions';
 import { rejectUntrustedMutation } from '@/lib/request-security';
-import { writeAuditLog } from '@/lib/audit-log';
+import { buildAuditRecord } from '@/lib/audit-log';
 
 export async function GET() {
     const user = await getSessionUser();
@@ -61,6 +61,7 @@ export async function POST(request: Request) {
         const now = Date.now();
         const submissionRef = db.collection('submissions').doc(driveId);
         const statsRef = db.collection('contributorStats').doc(user.uid);
+        const audit = buildAuditRecord({ actor: user, action: 'submission.create', targetType: 'submission', targetId: submissionRef.id, metadata: { system, academicYear, semester, moduleName }, request });
         await db.runTransaction(async (transaction) => {
             const [existingSubmission, statsDoc] = await Promise.all([
                 transaction.get(submissionRef),
@@ -84,8 +85,8 @@ export async function POST(request: Request) {
                 lastSubmittedAt: now,
                 updatedAt: now,
             }, { merge: true });
+            transaction.create(db.collection('auditLogs').doc(audit.id), audit);
         });
-        await writeAuditLog({ actor: user, action: 'submission.create', targetType: 'submission', targetId: submissionRef.id, metadata: { system, academicYear, semester, moduleName }, request });
         return NextResponse.json({ success: true, id: submissionRef.id }, { status: 201 });
     } catch (error) {
         if (error instanceof Error && error.message === 'DUPLICATE_DRIVE_FILE') return NextResponse.json({ error: 'This Drive file was already submitted' }, { status: 409 });
