@@ -1,50 +1,38 @@
 # Unibyte Archive
 
-Production-oriented Next.js archive for LMD and engineering exams. Students can create a contributor account, submit a Google Drive file, follow its review status, read rejection feedback, and appear on the public honor board after approval.
+Next.js archive for LMD and engineering exams. Students browse past exams, create contributor accounts, submit Google Drive links, follow reviews and earn XP. Staff validate submissions. The owner manages staff access, plans and audit history, and can download a three-page account PDF for each staff member.
+
+## Stack
+
+- Next.js 16 App Router on Vercel
+- Supabase Auth and Postgres
+- Google Drive links for exam files (no Supabase Storage)
+- GitHub Actions healthcheck every eight hours
+
+The migration branch uses Supabase. Production stays on the prior Firebase deployment until the cutover is approved and the release checks pass. Historical Firebase records were transferred; new Auth accounts start in Supabase.
 
 ## Local setup
 
-1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and fill every value.
-3. In Firebase Authentication, enable **Email/Password** sign-in.
-4. Add `localhost` and the production domain to Authentication > Settings > Authorized domains.
-5. Create the admin user in Firebase Authentication and copy its UID into `FIREBASE_ADMIN_UIDS`.
-6. Deploy `firestore.rules` (or paste it in Firestore Rules) so browsers cannot access the database directly.
-7. If this is a fresh Firestore project, run `npx ts-node --skip-project scripts/seed-firestore.ts` once.
-8. Run `npm run dev`.
+1. Run `npm install`.
+2. Copy `.env.example` to `.env.local`. For app runtime fill `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SUPABASE_OWNER_USER_IDS`. Never put the secret key in a `NEXT_PUBLIC_*` variable or Git.
+3. Apply the SQL migrations using a verified Supabase CA certificate and the Session pooler: `node scripts/apply-supabase-migrations.mjs <certificate-path>`. The project in this repository already has these migrations applied. Do not run `supabase db push` until migration history is baselined.
+4. Set Supabase Auth Site URL and allow `/auth/callback` plus `/auth/reset-password` redirects. Keep email confirmation enabled and configure custom SMTP before inviting public users.
+5. Run `npm run dev`.
 
-## Environment variables
-
-Server-only values come from Firebase Console > Project settings > Service accounts:
-
-```env
-FIREBASE_PROJECT_ID=your-project-id
-FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com
-FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
-FIREBASE_ADMIN_UIDS=firebase-auth-uid-1,firebase-auth-uid-2
-```
-
-Public Firebase Authentication configuration comes from Project settings > General > Your apps > Web app:
-
-```env
-NEXT_PUBLIC_FIREBASE_API_KEY=...
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
-NEXT_PUBLIC_FIREBASE_APP_ID=1:...:web:...
-```
-
-`NEXT_PUBLIC_*` values are intentionally visible in the browser; they are identifiers, not admin secrets. Never expose `FIREBASE_PRIVATE_KEY` or a service account JSON file.
-
-## Production deployment
-
-Add all eight environment variables to Vercel for Production and Preview. Keep the three Admin SDK values and `FIREBASE_ADMIN_UIDS` as Secret variables. Use a separate Firebase project for untrusted preview deployments when possible.
-
-Before release, run:
+## Checks
 
 ```bash
 npm run lint
 npx tsc --noEmit
 npm run build
+npm audit --omit=dev --audit-level=moderate
 ```
 
-The application stores `exams`, `submissions`, `contributorStats`, and `analytics` in Firestore. Contributor submissions are reviewed server-side; approval and leaderboard counters update in a Firestore transaction. Direct browser access to every Firestore document is denied by `firestore.rules`.
+The repeatable HTTP and browser E2E scripts are described in [the technical handoff](docs/TECHNICAL-HANDOFF.md). They create temporary users and modify the configured Supabase project, so run them only against an intended test environment with `--apply`.
+
+## Project documents
+
+- [Technical handoff](docs/TECHNICAL-HANDOFF.md)
+- [Migration status and cutover steps](docs/SUPABASE-MIGRATION.md)
+- [Team launch plan](docs/TEAM-LAUNCH-PLAN.md)
+- [Private staff handoff template](docs/STAFF-ACCOUNT-HANDOFF-TEMPLATE.md)
