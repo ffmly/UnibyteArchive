@@ -43,6 +43,11 @@ try {
   await page.getByLabel('New password').fill(newPassword);
   await page.getByRole('button', { name: 'Save password' }).click();
   await page.getByText('Password saved.', { exact: false }).waitFor({ timeout: 20000 });
+  const appSession = await page.request.get('http://127.0.0.1:3301/api/session');
+  const appSessionData = await appSession.json();
+  if (!appSessionData.authenticated || appSessionData.user?.email !== email) {
+    throw new Error('Next.js did not receive the Supabase browser session');
+  }
   const user = await admin.auth.admin.getUserById(userId);
   if (user.error || !user.data.user.email_confirmed_at) throw new Error('Email was not confirmed');
   const login = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
