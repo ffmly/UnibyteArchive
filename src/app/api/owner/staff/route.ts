@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
 import { isBootstrapAdminUid, isOwnerUid, requireOwner, STAFF_ROLES } from '@/lib/auth';
-import { writeAuditLog } from '@/lib/audit-log';
+import { buildAuditRecord } from '@/lib/audit-log';
 import { rejectUntrustedMutation } from '@/lib/request-security';
 import { cleanText } from '@/lib/submissions';
 
@@ -26,12 +26,18 @@ export async function POST(request: Request) {
       created = true;
     }
     if (isOwnerUid(user.uid) || isBootstrapAdminUid(user.uid)) return NextResponse.json({ error: 'Environment-managed account' }, { status: 409 });
-    const now = Date.now();
-    await getAdminDb().collection('staff').doc(user.uid).set({ email, name, role, active: true, createdBy: owner.uid, createdAt: now, updatedAt: now }, { merge: true });
-    await writeAuditLog({ actor: owner, action: created ? 'staff.create' : 'staff.grant', targetType: 'staff', targetId: user.uid, metadata: { role, email }, request });
     const settings = { url: new URL('/admin', process.env.NEXT_PUBLIC_APP_URL || request.url).toString(), handleCodeInApp: false };
     const passwordResetLink = await getAdminAuth().generatePasswordResetLink(email, settings);
     const verificationLink = user.emailVerified ? null : await getAdminAuth().generateEmailVerificationLink(email, settings);
+    const now = Date.now();
+    const db = getAdminDb();
+    const staffRef = db.collection('staff').doc(user.uid);
+    const audit = buildAuditRecord({ actor: owner, action: created ? 'staff.create' : 'staff.grant', targetType: 'staff', targetId: user.uid, metadata: { role, email }, request });
+    await db.runTransaction(async (transaction) => {
+      const existing = await transaction.get(staffRef);
+      transaction.set(staffRef, { email, name, role, active: true, createdBy: existing.data()?.createdBy || owner.uid, createdAt: existing.data()?.createdAt || now, updatedAt: now }, { merge: true });
+      transaction.create(db.collection('auditLogs').doc(audit.id), audit);
+    });
     return NextResponse.json({ uid: user.uid, created, passwordResetLink, verificationLink }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Staff creation failed', error);
@@ -53,11 +59,17 @@ export async function PATCH(request: Request) {
     if (!STAFF_ROLES.includes(role as typeof STAFF_ROLES[number]) || typeof active !== 'boolean') return NextResponse.json({ error: 'Invalid role or state' }, { status: 400 });
     const ref = getAdminDb().collection('staff').doc(uid);
     if (!(await ref.get()).exists) return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
-    await ref.update({ role, active, updatedAt: Date.now(), updatedBy: owner.uid });
     await getAdminAuth().revokeRefreshTokens(uid);
-    await writeAuditLog({ actor: owner, action: active ? 'staff.update' : 'staff.disable', targetType: 'staff', targetId: uid, metadata: { role, active }, request });
+    const db = getAdminDb();
+    const audit = buildAuditRecord({ actor: owner, action: active ? 'staff.update' : 'staff.disable', targetType: 'staff', targetId: uid, metadata: { role, active }, request });
+    await db.runTransaction(async (transaction) => {
+      if (!(await transaction.get(ref)).exists) throw new Error('STAFF_NOT_FOUND');
+      transaction.update(ref, { role, active, updatedAt: Date.now(), updatedBy: owner.uid });
+      transaction.create(db.collection('auditLogs').doc(audit.id), audit);
+    });
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof Error && error.message === 'STAFF_NOT_FOUND') return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
     console.error('Staff update failed', error);
     return NextResponse.json({ error: 'Could not update staff' }, { status: 500 });
   }

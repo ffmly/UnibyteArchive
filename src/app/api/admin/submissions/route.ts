@@ -4,7 +4,7 @@ import { requireStaff } from '@/lib/auth';
 import { FieldValue, getAdminDb } from '@/lib/firebase-admin';
 import { cleanText } from '@/lib/submissions';
 import type { Query } from 'firebase-admin/firestore';
-import { writeAuditLog } from '@/lib/audit-log';
+import { buildAuditRecord } from '@/lib/audit-log';
 import { rejectUntrustedMutation } from '@/lib/request-security';
 
 export async function GET(request: Request) {
@@ -46,6 +46,7 @@ export async function PATCH(request: Request) {
 
         const db = getAdminDb();
         const submissionRef = db.collection('submissions').doc(id);
+        const audit = buildAuditRecord({ actor: reviewer, action: 'submission.review', targetType: 'submission', targetId: id, metadata: { decision, rejectionReason }, request });
         await db.runTransaction(async (transaction) => {
             const submissionDoc = await transaction.get(submissionRef);
             if (!submissionDoc.exists) throw new Error('SUBMISSION_NOT_FOUND');
@@ -86,12 +87,12 @@ export async function PATCH(request: Request) {
                 rejectedCount: FieldValue.increment(decision === 'rejected' ? 1 : 0),
                 updatedAt: now,
             }, { merge: true });
+            transaction.create(db.collection('auditLogs').doc(audit.id), audit);
         });
 
         revalidatePath('/', 'layout');
         revalidatePath('/leaderboard');
         revalidatePath('/api/leaderboard');
-        await writeAuditLog({ actor: reviewer, action: 'submission.review', targetType: 'submission', targetId: id, metadata: { decision, rejectionReason }, request });
         return NextResponse.json({ success: true });
     } catch (error) {
         const message = error instanceof Error ? error.message : '';
@@ -116,44 +117,40 @@ export async function DELETE(request: Request) {
 
         const db = getAdminDb();
         const submissionRef = db.collection('submissions').doc(id);
-        const subDoc = await submissionRef.get();
-        if (!subDoc.exists) return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
-
-        const sub = subDoc.data()!;
-
-        // If it was approved, remove the exam from the module and decrement stats
-        if (sub.status === 'approved') {
-            const moduleQuery = await db.collection('exams')
-                .where('system', '==', sub.system)
-                .where('year', '==', sub.academicYear)
-                .where('semester', '==', sub.semester)
-                .where('module', '==', sub.moduleName)
-                .limit(1)
-                .get();
-
-            if (!moduleQuery.empty) {
-                const moduleDoc = moduleQuery.docs[0];
+        await db.runTransaction(async (transaction) => {
+            const subDoc = await transaction.get(submissionRef);
+            if (!subDoc.exists) throw new Error('SUBMISSION_NOT_FOUND');
+            const sub = subDoc.data()!;
+            let moduleDoc;
+            let statsDoc;
+            if (sub.status === 'approved') {
+                const moduleQuery = db.collection('exams')
+                    .where('system', '==', sub.system)
+                    .where('year', '==', sub.academicYear)
+                    .where('semester', '==', sub.semester)
+                    .where('module', '==', sub.moduleName)
+                    .limit(1);
+                const modules = await transaction.get(moduleQuery);
+                if (modules.empty) throw new Error('MODULE_NOT_FOUND');
+                moduleDoc = modules.docs[0];
+                if (sub.contributorUid) statsDoc = await transaction.get(db.collection('contributorStats').doc(sub.contributorUid));
+            }
+            if (moduleDoc) {
                 const examsList = moduleDoc.data().exams || [];
-                const updatedExams = examsList.filter((e: { drive_id?: string }) => e.drive_id !== sub.driveId);
-                await moduleDoc.ref.update({ exams: updatedExams });
+                const index = examsList.findIndex((exam: { drive_id?: string; contributorUid?: string; year?: string; university?: string }) =>
+                    exam.drive_id === sub.driveId && exam.contributorUid === sub.contributorUid &&
+                    exam.year === sub.examYear && exam.university === sub.university);
+                if (index < 0) throw new Error('EXAM_NOT_FOUND');
+                transaction.update(moduleDoc.ref, { exams: examsList.filter((_: unknown, i: number) => i !== index) });
             }
-
-            if (sub.contributorUid) {
-                const statsRef = db.collection('contributorStats').doc(sub.contributorUid);
-                const statsDoc = await statsRef.get();
-                if (statsDoc.exists) {
-                    const currentCount = Number(statsDoc.data()?.approvedCount || 0);
-                    await statsRef.update({
-                        approvedCount: Math.max(0, currentCount - 1),
-                        updatedAt: Date.now(),
-                    });
-                }
-            }
-        }
-
-        // Delete the submission document
-        await submissionRef.delete();
-        await writeAuditLog({ actor: reviewer, action: 'submission.delete', targetType: 'submission', targetId: id, metadata: { previousStatus: sub.status }, request });
+            if (statsDoc?.exists) transaction.update(statsDoc.ref, {
+                approvedCount: Math.max(0, Number(statsDoc.data()?.approvedCount || 0) - 1),
+                updatedAt: Date.now(),
+            });
+            transaction.delete(submissionRef);
+            const audit = buildAuditRecord({ actor: reviewer, action: 'submission.delete', targetType: 'submission', targetId: id, metadata: { previousStatus: sub.status }, request });
+            transaction.create(db.collection('auditLogs').doc(audit.id), audit);
+        });
 
         revalidatePath('/', 'layout');
         revalidatePath('/leaderboard');
@@ -162,6 +159,9 @@ export async function DELETE(request: Request) {
 
         return NextResponse.json({ success: true, message: 'Submission deleted' });
     } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'SUBMISSION_NOT_FOUND') return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
+        if (message === 'MODULE_NOT_FOUND' || message === 'EXAM_NOT_FOUND') return NextResponse.json({ error: 'Approved exam could not be matched; no data was deleted' }, { status: 409 });
         console.error('Failed to delete submission:', error);
         return NextResponse.json({ error: 'Failed to delete submission' }, { status: 500 });
     }

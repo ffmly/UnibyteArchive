@@ -33,7 +33,7 @@ All browser Firestore reads/writes are denied by `firestore.rules`; server Admin
 | `ownerPlans` | title, time, responsible UID, status | owner |
 | `auditLogs` | actor, action, target, outcome, time, IP hash | server only |
 
-Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. They are not an immutable external ledger: a Firebase project administrator can edit Firestore. For stronger assurance export logs to a separate append-only sink and set retention/alerts. Logging currently follows some mutations, so a logging failure can leave a successful action reported as failed; resolve with a transactional outbox before claiming forensic completeness.
+Audit logs cover staff login/logout and management, planning, review, archive mutations, and leaderboard actions. Staff management, owner plans, and submission decisions/deletions commit their audit records in the same Firestore transaction or batch as the data change. Other archive mutations still log afterward, so a logging failure can leave a successful action reported as failed. Logs are not an immutable external ledger: a Firebase project administrator can edit Firestore. Export logs to a separate append-only sink and set retention/alerts before claiming forensic completeness.
 
 ## Environment and deployment
 
@@ -48,14 +48,14 @@ Owner signs in at `/admin`, opens `/owner`, creates a named staff account, and c
 1. Verify Firebase Auth Email/Password is enabled, authorized domains include `archive.unibyteclub.tech`, and Firestore rules are deny-all for browsers.
 2. Set owner UID and all server secrets in Vercel Production, then redeploy. Confirm `/owner` is inaccessible to contributor/admin UIDs and accessible to the intended owner.
 3. Test on staging with dummy users: signup, email verification, submission, review approval/rejection, archive view, leaderboard, staff onboarding/disable, calendar and audit events.
-4. Review `npm audit --omit=dev`, TypeScript, ESLint, production build, and production runtime logs. The first four checks passed locally on 2026-12-06; production runtime and end-to-end checks remain pending.
+4. Review `npm audit --omit=dev`, TypeScript, ESLint, production build, and production runtime logs. TypeScript, ESLint and build passed on 2026-12-08. The npm registry was unreachable for the audit on that date; retry it before launch.
 5. Configure Firebase budget alerts, Vercel request/rate limits, backup/export policy, audit retention, incident contact, and a rollback deployment.
 
 ## Known launch blockers and limits
 
 - Dependency audit initially returned 2 critical and 8 moderate advisories. The lockfile was updated to Next.js 16.5.0 and patched transitive dependencies; `npm audit --omit=dev` now reports zero vulnerabilities on 2026-12-06. Re-run it for each release.
-- The owner UID was added to Vercel Production on 2026-12-06; the new deployment and login still require verification before launch. Preview has not been configured.
+- The owner UID and a random `AUDIT_LOG_SALT` were added to Vercel Production on 2026-12-06. Public routes, unauthenticated owner boundary, owner sign-in and authenticated owner overview have been checked. Staff onboarding and its role boundaries still need end-to-end verification. Preview has not been configured.
 - Full Cloudflare security-audit-skill execution requires an OS-enforced offline sandbox and independent verifier agents; the current host has not demonstrated those controls. See the separate audit report.
 - Anonymous analytics writes can incur Firestore cost. Apply platform rate limiting or aggregate server-side before a high-traffic launch.
-- Review operations and archive deletions need stronger atomicity and audit outbox semantics before calling the log complete.
+- Archive/module/leaderboard mutations outside the review path need transactional audit or outbox semantics before calling the log complete.
 - Existing Google Drive links are syntactically checked; availability, ownership, safe content, and public sharing still require reviewer verification.
